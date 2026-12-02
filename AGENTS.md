@@ -189,6 +189,12 @@ while(today.winner is null){
 - `web/server/engine_scenarios.test.ts` holds small hand-written games, one rule per
   test (the pack's single bite, lovers following each other, the head count, who wins,
   tied votes).
+- Landing pages: `/` offers three ways in — `/friends` (play with friends; the
+  `/play` screens drawn from the islands' own styles), `/ai` (planned AI play)
+  and `/dev` (the engine's interface). They are `bare` pages with their own
+  header and footer and their own light palette (`web/client/landing/`), link
+  the M PLUS Rounded 1c web font, ship no JavaScript, and send rule details to
+  https://jinro-rule.kbn.one/.
 - `/wasm` (`web/client/pages/wasm.tsx`, `islands/jinro_demo.tsx`) lets you
   create a village and step through days on the real wasm component.
 - Playing for real (`/play`): `web/server/game/` (rooms as pure `Room → Room`
