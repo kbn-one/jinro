@@ -62,7 +62,7 @@ export interface Creature {
   role: Role;
 }
 export interface Action {
-  /** Absent for the system's own vote (to break a tie); only a `vote` may lack it. */
+  /** Absent for the system's own vote or bite (to break a tie); only those may lack it. */
   actor?: CreatureId;
   actionType: ActionType;
   target?: CreatureId;
@@ -108,6 +108,8 @@ export interface DayResult {
   voted?: CreatureId;
   /** The candidates of a tied vote (nobody is executed); absent otherwise. */
   tied?: CreatureId[];
+  /** The candidates of a tied bite (nobody is bitten); absent otherwise. */
+  biteTied?: CreatureId[];
   deads: CreatureId[];
   logs: Log[];
 }

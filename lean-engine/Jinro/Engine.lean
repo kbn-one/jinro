@@ -107,6 +107,8 @@ structure DayResult where
   voted : Option Cid
   /-- The candidates with the most votes, when they are several and so nobody is executed. -/
   tied : Array Cid
+  /-- The candidates of a tied bite, when they are several and so nobody is bitten. -/
+  biteTied : Array Cid
   deaths : Array Death
   logs : Array Log
   deriving Repr
@@ -288,22 +290,38 @@ def tiedVote (actions : Array Action) (n : Nat) : Array Cid :=
   let top := topTargets actions n isVote
   if top.size > 1 then top else #[]
 
+def isBite (a : Action) : Bool :=
+  match a.actionType with
+  | .bite => true
+  | _ => false
+
+/-- A bite that counts: a wolf's, or the system's (no actor), added by the caller to break a
+    tie. -/
 def isWolfBite (v : Village) (a : Action) : Bool :=
-  a.actionType == .bite && (a.actor.bind (v.roles[·]?)) == some .wolf
+  isBite a &&
+    match a.actor with
+    | none => true
+    | some c => v.roles[c]? == some .wolf
 
 /-- The pack bites one creature a night: the unique target most wolves chose (a tie bites
     nobody). -/
 def computeBiteTarget (v : Village) (actions : Array Action) : Option Cid :=
   plurality actions v.roles.size (isWolfBite v)
 
+/-- The candidates of a tied bite; empty when somebody is bitten or nobody was chosen. -/
+def tiedBite (v : Village) (actions : Array Action) : Array Cid :=
+  let top := topTargets actions v.roles.size (isWolfBite v)
+  if top.size > 1 then top else #[]
+
 /-- The pack's one bite. Its log goes to every living wolf, in the name of the first wolf that
-    chose the target. -/
+    chose the target (no actor if only the system did). -/
 def resolveBite (v : Village) (guarded : Option Cid) (actions : Array Action) (st : DayState) :
     DayState :=
   match computeBiteTarget v actions with
   | none => st
   | some t =>
-    let lead := (actions.find? fun a => isWolfBite v a && a.target == some t).bind (·.actor)
+    let lead := (actions.find? fun a => isWolfBite v a && a.target == some t && a.actor.isSome).bind
+      (·.actor)
     let pack := (creatureIds v).filter fun c => isAlive v c && v.roles[c]? == some .wolf
     let packLog (r : LogResult) : Log := ⟨.only pack, .bite, lead, some t, some r⟩
     if guarded == some t then st.addLog (packLog .guarded)
@@ -350,11 +368,11 @@ def publishDeaths (st : DayState) : DayState :=
       ⟨.afterall, d.cause, none, some d.creature, some .dead⟩
 
 /-- An action counts only if its actor exists and is alive at the start of the day. The system
-    (no actor) can only vote. -/
+    (no actor) can only vote and bite. -/
 def isLiveAction (v : Village) (a : Action) : Bool :=
   match a.actor with
   | some c => c < v.roles.size && isAlive v c
-  | none => isVote a
+  | none => isVote a || isBite a
 
 /-- Dead creatures can neither act nor vote: their actions are dropped first. -/
 def liveActions (v : Village) (submitted : Array Action) : Array Action :=
@@ -371,7 +389,7 @@ def processDay (v : Village) (submitted : Array Action) : Village × DayResult :
     | none => st
   let st := publishDeaths (resolveDeathChain v st)
   ({ v with days := v.days.push ⟨actions, st.logs⟩ },
-    ⟨voted, tiedVote actions v.roles.size, st.deaths, st.logs⟩)
+    ⟨voted, tiedVote actions v.roles.size, tiedBite v actions, st.deaths, st.logs⟩)
 
 /-! ## Victory -/
 

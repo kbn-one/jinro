@@ -448,15 +448,51 @@ Deno.test("a system vote breaks the tie, and stays in the day's record", () => {
   assertEquals(next.days[0].actions, [...votes, system]);
 });
 
-Deno.test("the system can only vote", () => {
-  const { village, ids } = start("villager", "villager", "villager", "wolf");
+Deno.test("the system can only vote and bite", () => {
+  const { village, ids } = start("villager", "seer", "villager", "wolf");
   const [result, next] = engine.processDay(village, [
-    { actionType: "bite", target: ids[0] },
     { actionType: "divine", target: ids[3] },
+    { actionType: "guard", target: ids[0] },
   ]);
   assertEquals(result.deads, []);
   assertEquals(result.logs, []);
   assertEquals(next.days[0].actions, []);
+});
+
+Deno.test("a tied bite bites nobody and names the tied candidates", () => {
+  const { village, ids } = start(
+    "wolf",
+    "wolf",
+    "villager",
+    "villager",
+    "villager",
+  );
+  const { result } = play(village, ids, [0, "bite", 2], [1, "bite", 3]);
+  assertEquals(result.deads, []);
+  assertEquals(result.biteTied, [ids[2], ids[3]]);
+});
+
+Deno.test("a system bite breaks the wolves' tie, and stays in the day's record", () => {
+  const { village, ids } = start(
+    "wolf",
+    "wolf",
+    "villager",
+    "villager",
+    "villager",
+  );
+  const bites: Action[] = [
+    { actor: ids[0], actionType: "bite", target: ids[2] },
+    { actor: ids[1], actionType: "bite", target: ids[3] },
+  ];
+  const system: Action = { actionType: "bite", target: ids[3] };
+  const [result, next] = engine.processDay(village, [...bites, system]);
+  assertEquals(result.deads, [ids[3]]);
+  assertEquals(result.biteTied, undefined);
+  assertEquals(next.days[0].actions, [...bites, system]);
+  // The pack's log names the wolf that chose the target, not the system.
+  const log = result.logs.find((l) => l.actionType === "bite")!;
+  assertEquals(log.actor, ids[1]);
+  assertEquals(log.receivers, { tag: "only", val: [ids[0], ids[1]] });
 });
 
 Deno.test("votes of an earlier round are recorded but not counted", () => {

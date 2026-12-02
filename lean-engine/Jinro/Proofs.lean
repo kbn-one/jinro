@@ -10,13 +10,15 @@ nothing at run time.
 
 namespace Jinro
 
-/-- What `liveActions` lets through: an action of a living creature, or a vote of the system. -/
+/-- What `liveActions` lets through: an action of a living creature, or a vote or bite of the
+    system. -/
 def Admissible (v : Village) (a : Action) : Prop :=
   match a.actor with
   | some c => c < v.roles.size ∧ isAlive v c = true
-  | none => isVote a = true
+  | none => (isVote a || isBite a) = true
 
-/-- Every action `liveActions` keeps has an actor that exists and is alive, or is a system vote. -/
+/-- Every action `liveActions` keeps has an actor that exists and is alive, or is a system vote or
+    bite. -/
 theorem mem_liveActions {v : Village} {s : Array Action} {a : Action}
     (h : a ∈ liveActions v s) : Admissible v a := by
   simp only [liveActions, isLiveAction, Array.mem_filter] at h
@@ -96,6 +98,17 @@ theorem tiedVote_of_voted (as : Array Action) (n : Nat) (c : Cid)
   · simp at h
 
 /-! ## The bite -/
+
+/-- A bite counts only if it is a wolf's or the system's. -/
+theorem isWolfBite_actor (v : Village) (a : Action) (h : isWolfBite v a = true) :
+    isBite a = true ∧ (a.actor = none ∨ ∃ c, a.actor = some c ∧ (v.roles[c]? == some .wolf) = true) := by
+  unfold isWolfBite at h
+  simp only [Bool.and_eq_true] at h
+  refine ⟨h.1, ?_⟩
+  have h2 := h.2
+  split at h2
+  · exact .inl ‹_›
+  · exact .inr ⟨_, ‹_›, h2⟩
 
 theorem addDeath_size_le (st : DayState) (c : Cid) (a : ActionType) :
     (st.addDeath c a).deaths.size ≤ st.deaths.size + 1 := by

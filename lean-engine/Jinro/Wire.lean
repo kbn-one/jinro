@@ -231,6 +231,8 @@ def processDay (req : Json) : M Json := do
   let day := nv.days.size - 1
   let result := obj [("voted", r.voted.map (idOut ids)),
     ("tied", if r.tied.isEmpty then none else some (Json.arr (r.tied.map (idOut ids)))),
+    ("biteTied",
+      if r.biteTied.isEmpty then none else some (Json.arr (r.biteTied.map (idOut ids)))),
     ("deads", some (Json.arr (r.deaths.map fun d => idOut ids d.creature))),
     ("logs", some (Json.arr ((Array.range r.logs.size).map fun i =>
       logOut ids day i r.logs[i]!)))]

@@ -57,6 +57,7 @@ Implemented roles:
 - 最多票の1人を処刑。同数なら処刑なし。同数の解決 (決選投票、無作為) はエンジンの呼び出し側が行う
 - `process_day` の結果の `tied` が同数の候補。呼び出し側は actor の無い `vote` (システム票) を足すか、決選の票を集め直して呼び直す
 - 決選前の票は `prevote` として渡すと、集計されずに記録だけ残る
+- 噛みも同じ: 狼の噛み先が同数なら誰も襲わず、結果の `biteTied` が候補。呼び出し側は actor の無い `bite` (システム票) を足して呼び直せる
 
 ### Core Functions
 
@@ -91,7 +92,7 @@ type Day {
   logs: Array[Log]
 }
 type Action {
-  actor: Option[CreatureId] // none: システム票 (vote のみ)
+  actor: Option[CreatureId] // none: システム票 (vote と bite のみ)
   action_type: ActionType
   target: Option[CreatureId]
 }
