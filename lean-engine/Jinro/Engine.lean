@@ -47,7 +47,7 @@ inductive Receivers where
   deriving BEq, Repr, Inhabited
 
 structure Action where
-  /-- `none` is the system: the caller's own vote, to break a tie. -/
+  /-- `none` is the system: the game master's own vote or bite, to break a tie. -/
   actor : Option Cid
   actionType : ActionType
   target : Option Cid
@@ -281,7 +281,7 @@ def isVote (a : Action) : Bool :=
   | _ => false
 
 /-- Executed creature: the unique target with the most votes (a tie executes nobody). The engine
-    does not break ties: the caller can hold another round, or add a system vote. -/
+    does not break ties: the game master can hold another round, or add a system vote. -/
 def computeVoteDeath (actions : Array Action) (n : Nat) : Option Cid :=
   plurality actions n isVote
 
@@ -295,7 +295,7 @@ def isBite (a : Action) : Bool :=
   | .bite => true
   | _ => false
 
-/-- A bite that counts: a wolf's, or the system's (no actor), added by the caller to break a
+/-- A bite that counts: a wolf's, or the system's (no actor), added by the game master to break a
     tie. -/
 def isWolfBite (v : Village) (a : Action) : Bool :=
   isBite a &&

@@ -4,6 +4,15 @@
 
 A monorepo for a werewolf (人狼) game engine. The rules are written in Lean, proved in Lean, and compiled to WasmGC by our own backend (`lean-engine/WasmGC/`, no Lean C runtime), with bindings for JavaScript, Ruby, etc.
 
+### Terms
+- **Engine (エンジン)**: the rules written in Lean (`lean-engine/`). Pure functions with no
+  internal state: given a village and a day's actions, it returns the next village and the
+  day's result.
+- **Game master (ゲームマスター)**: handles each player's input and output and drives the
+  engine. It collects actions, calls the engine, delivers to each player only what they may
+  see, stores the village, and decides what the engine leaves open (how to break a tie). The
+  `/play` rooms (`web/server/game/`) and the `/wasm` demo are game masters.
+
 ## Architecture
 
 ```
@@ -54,10 +63,10 @@ Implemented roles:
   - それ以外は人狼、狂人勝利
 
 ### 投票
-- 最多票の1人を処刑。同数なら処刑なし。同数の解決 (決選投票、無作為) はエンジンの呼び出し側が行う
-- `process_day` の結果の `tied` が同数の候補。呼び出し側は actor の無い `vote` (システム票) を足すか、決選の票を集め直して呼び直す
+- 最多票の1人を処刑。同数なら処刑なし。同数の解決 (決選投票、無作為) はゲームマスターが行う
+- `process_day` の結果の `tied` が同数の候補。ゲームマスターは actor の無い `vote` (システム票) を足すか、決選の票を集め直して呼び直す
 - 決選前の票は `prevote` として渡すと、集計されずに記録だけ残る
-- 噛みも同じ: 狼の噛み先が同数なら誰も襲わず、結果の `biteTied` が候補。呼び出し側は actor の無い `bite` (システム票) を足して呼び直せる
+- 噛みも同じ: 狼の噛み先が同数なら誰も襲わず、結果の `biteTied` が候補。ゲームマスターは actor の無い `bite` (システム票) を足して呼び直せる
 
 ### Core Functions
 
@@ -92,7 +101,7 @@ type Day {
   logs: Array[Log]
 }
 type Action {
-  actor: Option[CreatureId] // none: システム票 (vote と bite のみ)
+  actor: Option[CreatureId] // none: ゲームマスターのシステム票 (vote と bite のみ)
   action_type: ActionType
   target: Option[CreatureId]
 }
@@ -198,7 +207,7 @@ while(today.winner is null){
   https://jinro-rule.kbn.one/.
 - `/wasm` (`web/client/pages/wasm.tsx`, `islands/jinro_demo.tsx`) lets you
   create a village and step through days on the real wasm component.
-- Playing for real (`/play`): `web/server/game/` (rooms as pure `Room → Room`
+- Playing for real (`/play`): the game master is `web/server/game/` (rooms as pure `Room → Room`
   steps, `room.ts`; one `@kuboon/kv` entry per room with optimistic retries,
   `store.ts` — Turso when `TURSO_DATABASE_URL` is set, memory otherwise; keys,
   `keys.ts`; the wasm engine on the server, `engine.ts`) behind
