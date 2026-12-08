@@ -136,7 +136,7 @@ export default function Dev(_handle: Handle) {
               <h3>{p.title}</h3>
               <p>{p.lead}</p>
               <ul>
-                {p.items.map((i) => <li>{i}</li>)}
+                {p.items.map((i) => <li key={i}>{i}</li>)}
               </ul>
             </div>
           ))}
