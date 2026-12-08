@@ -241,10 +241,10 @@ Deno.test("the pack bites one creature a night; every bodyguard counts", () => {
   // Two wolves choose c7, one (first) chooses c6: c7 it is.
   const g = play(roles, [], [[1, "bite", 6], [2, "bite", 7], [3, "bite", 7]]);
   assertEquals(g.deads, ["c7"]);
-  // A tie goes to the target chosen first.
+  // A tie bites nobody (the game master may break it: see engine_scenarios.test.ts).
   assertEquals(
     play(roles, [], [[1, "bite", 6], [2, "bite", 7]]).deads,
-    ["c6"],
+    [],
   );
   // Both guards hold, whichever was given first.
   for (const t of [6, 7]) {
@@ -302,6 +302,23 @@ Deno.test("actions are validated before anything is processed", () => {
     Error,
     "invalid action: divine by c2: it needs a target",
   );
+  // The system's vote and bite are checked too: a day with a vote, a living target, no wolf.
+  for (
+    const [system, message] of [
+      [{ actionType: "vote", target: "c2" }, "the actor cannot do that today"],
+      [{ actionType: "bite", target: "c1" }, "that is not one of its targets"],
+    ] as const
+  ) {
+    const day1 = engine.processDay(village, [])[1];
+    assertThrows(
+      () =>
+        engine.processDay(system.actionType === "vote" ? village : day1, [
+          system,
+        ]),
+      Error,
+      `invalid action: ${system.actionType} by the system on ${system.target}: ${message}`,
+    );
+  }
   // A dead target is refused; a dead actor's action is dropped, as before.
   const dead: Act[][] = [[], [[1, "bite", 3]]];
   refused("that is not one of its targets", ...dead, [[4, "vote", 3]]);

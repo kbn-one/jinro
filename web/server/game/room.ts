@@ -2,8 +2,9 @@
  * A room, as stored, and everything that can happen to one — as pure functions from a room to the
  * next room (or a {@link GameError}), so that the store can run them inside an atomic update.
  *
- * The engine decides everything about the game; this file only seats players, deals roles,
- * collects actions and turns the engine's ids (`c1`, `c2`, …) into players and back. A player is
+ * This is the game master for `/play`: the engine (pure, stateless) decides everything about the
+ * game; this file only seats players, deals roles, collects actions, drives the engine and turns
+ * the engine's ids (`c1`, `c2`, …) into players and back. A player is
  * creature `c{n}` where `n` is their place in `players` (join order); roles are shuffled when the
  * game starts, so the join order says nothing about who is what.
  */

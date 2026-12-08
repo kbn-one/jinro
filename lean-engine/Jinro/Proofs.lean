@@ -10,12 +10,20 @@ nothing at run time.
 
 namespace Jinro
 
-/-- Every action `liveActions` keeps has an actor that exists and is alive. -/
+/-- What `liveActions` lets through: an action of a living creature, or a vote or bite of the
+    system. -/
+def Admissible (v : Village) (a : Action) : Prop :=
+  match a.actor with
+  | some c => c < v.roles.size ∧ isAlive v c = true
+  | none => (isVote a || isBite a) = true
+
+/-- Every action `liveActions` keeps has an actor that exists and is alive, or is a system vote or
+    bite. -/
 theorem mem_liveActions {v : Village} {s : Array Action} {a : Action}
-    (h : a ∈ liveActions v s) : a.actor < v.roles.size ∧ isAlive v a.actor = true := by
-  simp only [liveActions, isLiveAction, Array.mem_filter, Bool.and_eq_true,
-    decide_eq_true_eq] at h
-  exact h.2
+    (h : a ∈ liveActions v s) : Admissible v a := by
+  simp only [liveActions, isLiveAction, Array.mem_filter] at h
+  unfold Admissible
+  split <;> simp_all
 
 /-- `processDay` records exactly the live actions as the new day. -/
 theorem processDay_days (v : Village) (s : Array Action) :
@@ -26,7 +34,7 @@ theorem processDay_days (v : Village) (s : Array Action) :
     living actor. -/
 theorem dead_cannot_act (v : Village) (s : Array Action) (d : Day)
     (hd : (processDay v s).1.days.back? = some d) :
-    ∀ a ∈ d.actions, a.actor < v.roles.size ∧ isAlive v a.actor = true := by
+    ∀ a ∈ d.actions, Admissible v a := by
   obtain ⟨logs, h⟩ := processDay_days v s
   rw [h, Array.back?_push] at hd
   cases hd
@@ -71,49 +79,102 @@ theorem processDay_no_revive (v : Village) (s : Array Action) (c : Cid)
     (h : isAlive (processDay v s).1 c = true) : isAlive v c = true :=
   isAlive_of_push v _ c h
 
+/-! ## The vote -/
+
+/-- A vote of an earlier round is never counted. -/
+theorem prevote_not_counted (a : Action) (h : a.actionType = .prevote) : isVote a = false := by
+  simp [isVote, h]
+
+/-- Nobody is executed on a tie, and a tie is reported only when nobody is executed. -/
+theorem tiedVote_of_voted (as : Array Action) (n : Nat) (c : Cid)
+    (h : computeVoteDeath as n = some c) : tiedVote as n = #[] := by
+  unfold computeVoteDeath plurality at h
+  unfold tiedVote
+  dsimp only at h ⊢
+  split at h
+  · rename_i h1
+    have : (topTargets as n isVote).size = 1 := by simpa using h1
+    simp [this]
+  · simp at h
+
+/-! ## The bite -/
+
+/-- A bite counts only if it is a wolf's or the system's. -/
+theorem isWolfBite_actor (v : Village) (a : Action) (h : isWolfBite v a = true) :
+    isBite a = true ∧ (a.actor = none ∨ ∃ c, a.actor = some c ∧ (v.roles[c]? == some .wolf) = true) := by
+  unfold isWolfBite at h
+  simp only [Bool.and_eq_true] at h
+  refine ⟨h.1, ?_⟩
+  have h2 := h.2
+  split at h2
+  · exact .inl ‹_›
+  · exact .inr ⟨_, ‹_›, h2⟩
+
+theorem addDeath_size_le (st : DayState) (c : Cid) (a : ActionType) :
+    (st.addDeath c a).deaths.size ≤ st.deaths.size + 1 := by
+  unfold DayState.addDeath
+  split <;> simp
+
+/-- The pack kills at most one creature a night, however many wolves bite. -/
+theorem resolveBite_deaths (v : Village) (as : Array Action) (gone st : DayState) :
+    (resolveBite v as gone st).deaths.size ≤ st.deaths.size + 1 := by
+  unfold resolveBite
+  split
+  · omega
+  · dsimp only
+    split
+    · simp [DayState.addLog]
+    · split
+      · simp [DayState.addLog]
+      · split
+        · simp [DayState.addLog]
+        · exact addDeath_size_le _ _ _
+
 /-! ## Winning -/
 
-/-- The base rules never name the hamsters; only the final override does. -/
-theorem baseWinner_ne_hamsters (v : Village) : baseWinner v ≠ some .hamsters := by
-  intro h
-  unfold baseWinner at h
-  repeat' (first | split at h | simp at h)
+/-- Nobody wins before the game is over. -/
+theorem gameOver_of_winner (v : Village) (t : Team) (h : winner v = some t) :
+    gameOver v = true := by
+  cases hg : gameOver v <;> simp_all [winner]
 
-/-- The base rules never name the lovers either. -/
-theorem baseWinner_ne_lovers (v : Village) : baseWinner v ≠ some .lovers := by
-  intro h
-  unfold baseWinner at h
-  repeat' (first | split at h | simp at h)
+/-- Once the game is over, somebody wins. -/
+theorem winner_isSome_of_gameOver (v : Village) (h : gameOver v = true) :
+    (winner v).isSome = true := by
+  unfold winner
+  simp only [h]
+  repeat' split
+  all_goals simp_all
 
-/-- The lovers win only while a couple is alive. -/
-theorem loversAlive_of_winner (v : Village) (h : winner v = some .lovers) :
-    loversAlive v = true := by
-  unfold winner at h
-  cases hb : baseWinner v with
-  | none => rw [hb] at h; simp at h
-  | some t =>
-    rw [hb] at h
-    by_cases hl : loversAlive v = true
-    · exact hl
-    · by_cases ha : hamsterAlive v = true
-      · simp [hl, ha] at h
-      · simp [hl, ha] at h
-        exact absurd (h ▸ hb) (baseWinner_ne_lovers v)
+/-- The lovers win exactly when the game ends with a couple alive. -/
+theorem winner_lovers_iff (v : Village) :
+    winner v = some .lovers ↔ gameOver v = true ∧ coupleAlive v = true := by
+  cases hg : gameOver v <;> cases hc : coupleAlive v <;> simp [winner, hg, hc] <;>
+    repeat' split
+  all_goals simp_all
 
-/-- The hamsters win only while a hamster is alive and no couple is. -/
+/-- The hamsters win only while a hamster is alive, and never over a living couple. -/
 theorem hamsterAlive_of_winner (v : Village) (h : winner v = some .hamsters) :
-    hamsterAlive v = true ∧ loversAlive v = false := by
-  unfold winner at h
-  cases hb : baseWinner v with
-  | none => rw [hb] at h; simp at h
-  | some t =>
-    rw [hb] at h
-    by_cases hl : loversAlive v = true
-    · simp [hl] at h
-    · by_cases ha : hamsterAlive v = true
-      · exact ⟨ha, by simpa using hl⟩
-      · simp [hl, ha] at h
-        exact absurd (h ▸ hb) (baseWinner_ne_hamsters v)
+    hamsterAlive v = true ∧ coupleAlive v = false := by
+  cases hg : gameOver v <;> cases hc : coupleAlive v <;> cases hh : hamsterAlive v <;>
+    simp_all [winner] <;> (repeat' split at h) <;> simp_all
+
+/-- The head count sees no wolf only when no wolf at all is alive: a loved wolf is still counted
+    once the rest of the pack is gone. -/
+theorem no_wolves_of_headCount (v : Village) (h : (headCount v).1 = 0) :
+    (aliveIds v).filter (isWolf v) = #[] := by
+  unfold headCount at h
+  dsimp only at h
+  split at h
+  · exact Array.eq_empty_of_size_eq_zero h
+  · rename_i hp
+    exact absurd (Array.isEmpty_iff_size_eq_zero.mpr h) hp
+
+/-- The village wins only with no wolf left alive. -/
+theorem no_wolves_of_winner_villagers (v : Village) (h : winner v = some .villagers) :
+    (aliveIds v).filter (isWolf v) = #[] := by
+  apply no_wolves_of_headCount
+  cases hg : gameOver v <;> cases hc : coupleAlive v <;> cases hh : hamsterAlive v <;>
+    simp_all [winner]
 
 /-! ## Roles and judgements -/
 
@@ -137,11 +198,15 @@ theorem divineResult_spec (v : Village) (c : Cid) :
 theorem ActionType.eq_of_beq {a b : ActionType} (h : (a == b) = true) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 
-/-- An action that passes is one of the actor's available actions, aimed at one of its targets. -/
-theorem actionError_none {v : Village} {a : Action} (h : actionError v a = none) :
-    ∃ av ∈ availableActions v a.actor v.days.size, av.actionType = a.actionType ∧
+/-- A creature's action that passes is one of its available actions (a prevote passes as a vote
+    would), aimed at one of its targets. -/
+theorem actionError_none {v : Village} {a : Action} {c : Cid} (hc : a.actor = some c)
+    (h : actionError v a = none) :
+    ∃ av ∈ availableActions v c v.days.size, av.actionType = actionKind a ∧
       ∃ t, a.target = some t ∧ t ∈ av.targets := by
   unfold actionError at h
+  rw [hc] at h
+  dsimp only at h
   split at h
   · simp at h
   · rename_i av hav
@@ -149,9 +214,9 @@ theorem actionError_none {v : Village} {a : Action} (h : actionError v a = none)
     · simp at h
     · rename_i t ht
       split at h
-      · rename_i hc
-        exact ⟨av, Array.mem_of_find?_eq_some hav, ActionType.eq_of_beq (by simpa using Array.find?_some hav),
-          t, ht, by simpa using hc⟩
+      · rename_i hin
+        exact ⟨av, Array.mem_of_find?_eq_some hav,
+          ActionType.eq_of_beq (by simpa using Array.find?_some hav), t, ht, by simpa using hin⟩
       · simp at h
 
 /-- Nothing is processed unless every action is valid: when `processDayChecked` answers, it

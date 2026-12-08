@@ -29,7 +29,9 @@ export type ActionType =
   | "hamster-curse"
   | "love"
   | "lovers-suicide"
-  | "fake-love";
+  | "fake-love"
+  /** A vote of an earlier round, kept for the record only: never counted. */
+  | "prevote";
 export type CauseOfDeath = "executed" | "found-dead";
 export type RoleType =
   | "villager"
@@ -67,7 +69,8 @@ export interface Creature {
   role: Role;
 }
 export interface Action {
-  actor: CreatureId;
+  /** Absent for the system's own vote or bite (to break a tie); only those may lack it. */
+  actor?: CreatureId;
   actionType: ActionType;
   target?: CreatureId;
 }
@@ -110,6 +113,10 @@ export interface Today {
 }
 export interface DayResult {
   voted?: CreatureId;
+  /** The candidates of a tied vote (nobody is executed); absent otherwise. */
+  tied?: CreatureId[];
+  /** The candidates of a tied bite (nobody is bitten); absent otherwise. */
+  biteTied?: CreatureId[];
   deads: CreatureId[];
   logs: Log[];
 }
