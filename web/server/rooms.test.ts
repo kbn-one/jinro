@@ -34,8 +34,8 @@ const call = async (
   return { status: res.status, body: await res.json() };
 };
 
-async function roomOf(roles: string[]) {
-  const created = await call("POST", "", undefined, { roles });
+async function roomOf(roles: string[], options?: unknown) {
+  const created = await call("POST", "", undefined, { roles, options });
   assertEquals(created.status, 201);
   return created.body as CreateRoomResponse;
 }
@@ -136,7 +136,8 @@ Deno.test("a whole game over the API, each player seeing only their own", async 
   const seerAfter = await view(seer);
   const divine = seerAfter.you.logs.find((l) => l.actionType === "divine");
   assertEquals(divine?.target?.name, players[wolf].name);
-  assertEquals(divine?.result, "wolf");
+  assertEquals(divine?.result, "role");
+  assertEquals(divine?.resultRole, "wolf");
   // The wolf does not see the seer's result.
   assert(!(await view(wolf)).you.logs.some((l) => l.actionType === "divine"));
 
@@ -162,6 +163,81 @@ Deno.test("a whole game over the API, each player seeing only their own", async 
   assertEquals(ended.players[wolf].alive, false);
   assertEquals(ended.players[wolf].causeOfDeath, "executed");
   assertEquals((await call("POST", `/${roomId}/go`, roomKey)).status, 409);
+});
+
+Deno.test("room options: a random first divination, no guarding the same person twice", async () => {
+  const { roomId, roomKey } = await roomOf(
+    ["wolf", "seer", "bodyguard", "hamster", "villager", "villager"],
+    { firstDivine: "random", consecutiveGuard: false },
+  );
+  const players = await seat(roomId, ["A", "B", "C", "D", "E", "F"]);
+  const started = (await call("POST", `/${roomId}/go`, roomKey))
+    .body as OwnerView;
+  assertEquals(started.options, {
+    firstDivine: "random",
+    consecutiveGuard: false,
+  });
+  const view = async (i: number) =>
+    (await call(
+      "GET",
+      `/${roomId}/players/${players[i].playId}`,
+      players[i].playKey,
+    )).body as PlayerView;
+  const act = (i: number, actions: unknown) =>
+    call(
+      "PUT",
+      `/${roomId}/players/${players[i].playId}/actions`,
+      players[i].playKey,
+      { actions },
+    );
+  const views = await Promise.all(players.map((_, i) => view(i)));
+  const at = (role: string) => views.findIndex((v) => v.you.role === role);
+  const seer = at("seer"), guard = at("bodyguard");
+
+  // Night 0: the seer has nothing to choose, and choosing anyway is refused.
+  assertEquals(views[seer].you.choices, []);
+  assertEquals(
+    (await act(seer, [{
+      actionType: "divine",
+      target: players[at("wolf")].playId,
+    }])).status,
+    400,
+  );
+  await call("POST", `/${roomId}/go`, roomKey);
+  // The room divined a human for them: nobody died, and it is not the wolf or the hamster.
+  const first = (await view(seer)).you.logs.find((l) =>
+    l.actionType === "divine"
+  );
+  assertEquals(first?.result, "role");
+  assert(first?.resultRole !== "wolf" && first?.resultRole !== "hamster");
+  assert((await view(seer)).room.players.every((p) => p.alive));
+
+  // Day 1: the bodyguard guards someone (never themselves)…
+  const choices = (await view(guard)).you.choices.find((c) =>
+    c.actionType === "guard"
+  )!;
+  assert(!choices.targets.some((t) => t.playId === players[guard].playId));
+  const kept = choices.targets[0].playId;
+  assertEquals(
+    (await act(guard, [{ actionType: "guard", target: kept }])).status,
+    200,
+  );
+  await call("POST", `/${roomId}/go`, roomKey);
+  // …and on day 2 may not guard the same person again.
+  const next = (await view(guard)).you.choices.find((c) =>
+    c.actionType === "guard"
+  )!;
+  assert(!next.targets.some((t) => t.playId === kept));
+  assertEquals(
+    (await act(guard, [{ actionType: "guard", target: kept }])).status,
+    400,
+  );
+  for (const options of [{ firstDivine: "dice" }, { consecutiveGuard: 1 }]) {
+    assertEquals(
+      (await call("POST", "", undefined, { roles: ["wolf"], options })).status,
+      400,
+    );
+  }
 });
 
 Deno.test("the lobby: a full room, a taken name, too early a go", async () => {

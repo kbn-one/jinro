@@ -108,7 +108,11 @@ export const PlayOwner = clientEntry(
             <p>
               役職: {rolesSummary(v.roles)}（投票は{v.rule.vote.tag === "public"
                 ? "公開"
-                : "非公開"}）
+                : "非公開"}、0 日目の占いは{v.options.firstDivine === "random"
+                ? "人間からランダム"
+                : "占師が選ぶ"}、連続護衛{v.options.consecutiveGuard
+                ? "あり"
+                : "なし"}）
               {v.dayNumber !== undefined && <>／ 今は {dayLabel(v.dayNumber)}
               </>}
             </p>

@@ -10,6 +10,7 @@ TypeScript types.
 ```text
 {"op":"createVillage","roles":[...],"rule":{...}}  -> {"ok":{"village":..,"today":..}}
 {"op":"processDay","village":{...},"actions":[...]} -> {"ok":{"result":..,"village":..,"today":..}}
+  an action the actor may not take today (see `availableActions`) -> {"error":"invalid action: .."}
 anything that fails                                 -> {"error":"..."}
 ```
 
@@ -54,11 +55,12 @@ def actionOf : String → M ActionType
 
 def resultStr : LogResult → String
   | .dead => "dead" | .guarded => "guarded" | .partnered => "partnered" | .wolf => "wolf"
-  | .nonWolf => "non-wolf" | .survived => "survived"
+  | .nonWolf => "non-wolf" | .survived => "survived" | .failed => "failed" | .role _ => "role"
 
 def resultOf : String → M LogResult
   | "dead" => pure .dead | "guarded" => pure .guarded | "partnered" => pure .partnered
   | "wolf" => pure .wolf | "non-wolf" => pure .nonWolf | "survived" => pure .survived
+  | "failed" => pure .failed
   | s => throw s!"bad request: unknown log result: {s}"
 
 def codStr : CauseOfDeath → String
@@ -117,10 +119,16 @@ def receiversIn (ids : Ids) (j : Json) : M Receivers := do
     pure (.only (← rs.mapM fun r => do ids.idx (← str r)))
   | t => throw s!"bad request: unknown receivers: {t}"
 
+/-- `{"tag":"dead"}`, …, or what a seer learned: `{"tag":"role","val":"madman"}`. -/
+def resultIn (j : Json) : M LogResult := do
+  match ← tag j with
+  | "role" => do pure (.role (← roleOf (← str (← field j "val"))))
+  | t => resultOf t
+
 def logIn (ids : Ids) (j : Json) : M Log := do
   pure ⟨← receiversIn ids (← field j "receivers"), ← actionOf (← str (← field j "actionType")),
     ← ids.optIdx (optField j "actor"), ← ids.optIdx (optField j "target"),
-    ← (optField j "logResult").mapM fun r => do resultOf (← tag r)⟩
+    ← (optField j "logResult").mapM resultIn⟩
 
 /-- A creature as given: its id, its role type, and its `opts` (echoed back as they came). -/
 structure Creature where
@@ -171,6 +179,10 @@ def actionOut (ids : Ids) (a : Action) : Json :=
   obj [("actor", idOut ids a.actor), ("actionType", (actionStr a.actionType : Json)),
     ("target", a.target.map (idOut ids))]
 
+def resultOut : LogResult → Json
+  | .role r => Json.mkObj [("tag", "role"), ("val", roleStr r)]
+  | r => tagged (resultStr r)
+
 def logId (day index : Nat) : String := s!"{day}-{index}"
 
 def logOut (ids : Ids) (day index : Nat) (l : Log) : Json :=
@@ -180,7 +192,13 @@ def logOut (ids : Ids) (day index : Nat) (l : Log) : Json :=
     | .only rs => Json.mkObj [("tag", "only"), ("val", Json.arr (rs.map (idOut ids)))]
   obj [("id", (logId day index : Json)), ("receivers", receivers),
     ("actionType", (actionStr l.actionType : Json)), ("actor", l.actor.map (idOut ids)),
-    ("target", l.target.map (idOut ids)), ("logResult", l.result.map (tagged ∘ resultStr))]
+    ("target", l.target.map (idOut ids)), ("logResult", l.result.map resultOut)]
+
+def errorStr : ActionError → String
+  | .notAvailable => "the actor cannot do that today"
+  | .noTarget => "it needs a target"
+  | .badTarget => "that is not one of its targets"
+  | .duplicate => "it is given twice"
 
 def creatureOut (c : Creature) : Json :=
   Json.mkObj [("id", c.id), ("role", Json.mkObj [("roleType", roleStr c.roleType), ("opts", c.opts)])]
@@ -226,7 +244,11 @@ def processDay (req : Json) : M Json := do
   let src ← villageIn (← field req "village")
   let ids : Ids := ⟨src.creatures.map (·.id)⟩
   let actions ← (← arr (← field req "actions")).mapM (actionIn ids)
-  let (nv, r) := Jinro.processDay src.village actions
+  let (nv, r) ← match Jinro.processDayChecked src.village actions with
+    | .ok x => pure x
+    | .error (a, e) =>
+      throw s!"invalid action: {actionStr a.actionType} by {ids.id a.actor}{
+        match a.target with | some t => s!" on {ids.id t}" | none => ""}: {errorStr e}"
   let day := nv.days.size - 1
   let result := obj [("voted", r.voted.map (idOut ids)),
     ("deads", some (Json.arr (r.deaths.map fun d => idOut ids d.creature))),

@@ -1,0 +1,310 @@
+/**
+ * The rules of docs/CORE_SPEC.md, one situation at a time, on the real wasm engine. Needs
+ * `deno task wasm` first. (`engine_regression.test.ts` covers breadth; this says what is meant.)
+ */
+
+import { assert, assertEquals, assertThrows } from "@std/assert";
+
+import type { Action, Log, RoleType, Today, Village } from "../client/jinro.ts";
+import { loadEngine } from "./engine_games.ts";
+
+const engine = await loadEngine();
+
+type Act = [actor: number, actionType: Action["actionType"], target: number];
+
+/** A village of `roles` (creature `n` is `c{n}`), played through `days` of actions. */
+function play(roles: RoleType[], ...days: Act[][]) {
+  let [village, today]: [Village, Today] = engine.createVillage(
+    roles.map((roleType) => ({ roleType, opts: [] })),
+    { vote: { tag: "public" } },
+  );
+  let deads: string[] = [];
+  for (const acts of days) {
+    let result;
+    [result, village, today] = engine.processDay(
+      village,
+      acts.map(([a, actionType, t]) => ({
+        actor: `c${a}`,
+        actionType,
+        target: `c${t}`,
+      })),
+    );
+    deads = result.deads;
+  }
+  const logs = village.days.flatMap((d) => d.logs);
+  const status = (n: number) => today.creatureStatuses[n - 1];
+  return {
+    village,
+    today,
+    deads,
+    logs,
+    last: village.days.at(-1)?.logs ?? [],
+    alive: (n: number) => !status(n).causeOfDeath,
+    /** What creature `n` sees. */
+    seen: (n: number): Log[] =>
+      logs.filter((l) => status(n).logIds.includes(l.id)),
+    targets: (n: number, actionType: string) =>
+      status(n).availableActions.find((a) => a.actionType === actionType)
+        ?.targets,
+  };
+}
+
+const find = (logs: Log[], actionType: string, tag: string) =>
+  logs.find((l) => l.actionType === actionType && l.logResult?.tag === tag);
+
+Deno.test("the madman is a human: divined as madman, not a wolf to the medium, counted as human", () => {
+  // c1 wolf, c2 madman, c3 seer, c4 medium, c5 villager
+  const roles: RoleType[] = ["wolf", "madman", "seer", "medium", "villager"];
+  const g = play(roles, [[3, "divine", 2]], [
+    [1, "vote", 2],
+    [3, "vote", 2],
+    [4, "vote", 2],
+  ]);
+  assertEquals(g.seen(3)[0].logResult, { tag: "role", val: "madman" });
+  assertEquals(find(g.seen(4), "medium", "non-wolf")?.target, "c2");
+  // The wolves may bite the madman.
+  assert(play(roles).targets(1, "bite") === undefined);
+  assertEquals(play(roles, []).targets(1, "bite"), ["c2", "c3", "c4", "c5"]);
+  // Wolf executed, madman alive: no wolf is left, the village wins.
+  assertEquals(
+    play(roles, [], [[2, "vote", 1], [3, "vote", 1], [4, "vote", 1]]).today
+      .winner,
+    "villagers",
+  );
+  // One wolf against madman and villager: 1 wolf, 2 humans — the game goes on.
+  assertEquals(play(["wolf", "madman", "villager"]).today.winner, undefined);
+});
+
+Deno.test("a couple dies together, whoever proposed", () => {
+  // c1 wolf, c2 lover, c3 villager (loved), c4..c6 villagers
+  const roles: RoleType[] = [
+    "wolf",
+    "lover",
+    "villager",
+    "villager",
+    "villager",
+    "villager",
+  ];
+  // The lover is bitten: the loved one follows.
+  const a = play(roles, [], [[2, "love", 3], [1, "bite", 2]]);
+  assertEquals(a.deads.sort(), ["c2", "c3"]);
+  // The loved one is executed: the lover follows, on the same day.
+  const b = play(roles, [], [
+    [2, "love", 3],
+    [4, "vote", 3],
+    [5, "vote", 3],
+  ]);
+  assertEquals(b.deads.sort(), ["c2", "c3"]);
+  // A fake proposal binds nobody.
+  const c = play(
+    ["wolf", "bitch", "villager", "villager", "villager", "villager"],
+    [],
+    [[2, "love", 3], [2, "fake-love", 4]],
+    [[1, "bite", 4]],
+  );
+  assertEquals(c.deads, ["c4"]);
+  // …though its target was shown a proposal like any other.
+  assertEquals(c.seen(4).filter((l) => l.actionType === "love").length, 1);
+  assertEquals(c.seen(3).filter((l) => l.actionType === "love").length, 1);
+});
+
+Deno.test("who wins: a surviving couple, then a surviving hamster, then the head count", () => {
+  // c1 wolf, c2 lover, c3 villager, c4 hamster, c5 villager
+  const roles: RoleType[] = [
+    "wolf",
+    "lover",
+    "villager",
+    "hamster",
+    "villager",
+  ];
+  const votes: Act[] = [[2, "vote", 1], [3, "vote", 1], [5, "vote", 1]];
+  // The wolf is executed with the couple alive: the lovers win, hamster or not.
+  assertEquals(
+    play(roles, [], [[2, "love", 3], ...votes]).today.winner,
+    "lovers",
+  );
+  // No couple: the hamster takes it.
+  assertEquals(play(roles, [], votes).today.winner, "hamsters");
+  // The hamster is not counted: 1 wolf, 1 human and a hamster is over (for the hamster).
+  assertEquals(play(["wolf", "villager", "hamster"]).today.winner, "hamsters");
+  // The lover and the bitch are humans in the count: 1 wolf, 2 of them — not over.
+  assertEquals(play(["wolf", "lover", "bitch"]).today.winner, undefined);
+  // A wolf loved by the lover still counts as a wolf; alive together at the end, the lovers win.
+  assertEquals(
+    play(["wolf", "lover", "villager", "villager"], [], [
+      [2, "love", 1],
+      [1, "bite", 3],
+      [1, "vote", 4],
+      [2, "vote", 4],
+    ]).today.winner,
+    "lovers",
+  );
+});
+
+Deno.test("a bite that kills nobody just fails, and the wolves are not told why", () => {
+  // c1 wolf, c2 bodyguard, c3 hamster, c4 villager, c5 villager
+  const roles: RoleType[] = [
+    "wolf",
+    "bodyguard",
+    "hamster",
+    "villager",
+    "villager",
+  ];
+  const guarded = play(roles, [], [[1, "bite", 4], [2, "guard", 4]]);
+  assertEquals(guarded.deads, []);
+  const hamster = play(roles, [], [[1, "bite", 3]]);
+  assertEquals(hamster.deads, []);
+  const strip = (l: Log) => ({ ...l, target: undefined, id: undefined });
+  assertEquals(
+    guarded.seen(1).filter((l) => l.actionType === "bite").map(strip),
+    hamster.seen(1).filter((l) => l.actionType === "bite").map(strip),
+  );
+  assertEquals(find(guarded.seen(1), "bite", "failed")?.target, "c4");
+  // Why it failed on the hamster is told after the game.
+  assertEquals(
+    find(hamster.last, "bite", "survived")?.receivers.tag,
+    "afterall",
+  );
+  // Nobody may guard themselves.
+  assertEquals(play(roles, []).targets(2, "guard"), ["c1", "c3", "c4", "c5"]);
+});
+
+Deno.test("the execution comes first: the bite on the executed fails, the executed do nothing at night", () => {
+  // c1 wolf, c2 seer, c3 villager, c4 villager, c5 villager, c6 wolf
+  const roles: RoleType[] = [
+    "wolf",
+    "seer",
+    "villager",
+    "villager",
+    "villager",
+    "wolf",
+  ];
+  const g = play(roles, [], [
+    [2, "vote", 3],
+    [4, "vote", 3],
+    [5, "vote", 3],
+    [1, "bite", 3],
+  ]);
+  assertEquals(g.deads, ["c3"]);
+  assertEquals(g.today.creatureStatuses[2].causeOfDeath, "executed");
+  assertEquals(find(g.seen(1), "bite", "failed")?.target, "c3");
+  // The pack shares the result.
+  assertEquals(find(g.seen(6), "bite", "failed")?.target, "c3");
+  // An executed wolf's bite does not happen (the other wolf did not bite).
+  const h = play(roles, [], [
+    [2, "vote", 1],
+    [3, "vote", 1],
+    [4, "vote", 1],
+    [1, "bite", 5],
+  ]);
+  assertEquals(h.deads, ["c1"]);
+  assert(!h.last.some((l) => l.actionType === "bite"));
+});
+
+Deno.test("the dead learn nothing", () => {
+  // c1 wolf, c2 seer, c3 medium, c4 villager, c5 villager, c6 villager
+  const roles: RoleType[] = [
+    "wolf",
+    "seer",
+    "medium",
+    "villager",
+    "villager",
+    "villager",
+  ];
+  const g = play(roles, [], [
+    [2, "divine", 1],
+    [1, "bite", 2],
+    [4, "vote", 5],
+    [6, "vote", 5],
+  ]);
+  assertEquals(g.deads.sort(), ["c2", "c5"]);
+  // The divination happened (the game master has it) but the bitten seer does not see it.
+  assertEquals(find(g.last, "divine", "role")?.target, "c1");
+  assert(!g.seen(2).some((l) => l.actionType === "divine"));
+  // The medium lived, and knows.
+  assertEquals(find(g.seen(3), "medium", "non-wolf")?.target, "c5");
+});
+
+Deno.test("the pack bites one creature a night; every bodyguard counts", () => {
+  // c1..c3 wolves, c4, c5 bodyguards, c6..c10 villagers
+  const roles: RoleType[] = [
+    "wolf",
+    "wolf",
+    "wolf",
+    "bodyguard",
+    "bodyguard",
+    ...Array<RoleType>(8).fill("villager"),
+  ];
+  // Two wolves choose c7, one (first) chooses c6: c7 it is.
+  const g = play(roles, [], [[1, "bite", 6], [2, "bite", 7], [3, "bite", 7]]);
+  assertEquals(g.deads, ["c7"]);
+  // A tie goes to the target chosen first.
+  assertEquals(
+    play(roles, [], [[1, "bite", 6], [2, "bite", 7]]).deads,
+    ["c6"],
+  );
+  // Both guards hold, whichever was given first.
+  for (const t of [6, 7]) {
+    assertEquals(
+      play(roles, [], [[4, "guard", 6], [5, "guard", 7], [1, "bite", t]]).deads,
+      [],
+    );
+  }
+});
+
+Deno.test("actions are validated before anything is processed", () => {
+  const roles: RoleType[] = [
+    "wolf",
+    "seer",
+    "villager",
+    "villager",
+    "villager",
+  ];
+  const refused = (message: string, ...days: Act[][]) =>
+    assertThrows(() => play(roles, ...days), Error, message);
+  refused("invalid action: vote by c1 on c2: the actor cannot do that today", [
+    [1, "vote", 2],
+  ]);
+  refused(
+    "invalid action: bite by c2 on c3: the actor cannot do that today",
+    [],
+    [
+      [2, "bite", 3],
+    ],
+  );
+  refused(
+    "invalid action: vote by c3 on c3: that is not one of its targets",
+    [],
+    [
+      [3, "vote", 3],
+    ],
+  );
+  refused(
+    "invalid action: bite by c1 on c1: that is not one of its targets",
+    [],
+    [
+      [1, "bite", 1],
+    ],
+  );
+  refused("invalid action: vote by c3 on c4: it is given twice", [], [
+    [3, "vote", 1],
+    [3, "vote", 4],
+  ]);
+  const [village] = engine.createVillage(
+    roles.map((roleType) => ({ roleType, opts: [] })),
+    { vote: { tag: "public" } },
+  );
+  assertThrows(
+    () => engine.processDay(village, [{ actor: "c2", actionType: "divine" }]),
+    Error,
+    "invalid action: divine by c2: it needs a target",
+  );
+  // A dead target is refused; a dead actor's action is dropped, as before.
+  const dead: Act[][] = [[], [[1, "bite", 3]]];
+  refused("that is not one of its targets", ...dead, [[4, "vote", 3]]);
+  const g = play(roles, ...dead, [[3, "vote", 2], [4, "vote", 1]]);
+  assertEquals(g.village.days.at(-1)!.actions, [
+    { actor: "c4", actionType: "vote", target: "c1" },
+  ]);
+  assertEquals(g.deads, ["c1"]);
+});

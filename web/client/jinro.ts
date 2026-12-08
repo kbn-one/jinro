@@ -45,9 +45,19 @@ export type Receivers =
   | { tag: "all" }
   | { tag: "afterall" }
   | { tag: "only"; val: CreatureId[] };
-export type LogResult = {
-  tag: "dead" | "guarded" | "partnered" | "wolf" | "non-wolf" | "survived";
-};
+export type LogResult =
+  | {
+    tag:
+      | "dead"
+      | "guarded"
+      | "partnered"
+      | "wolf"
+      | "non-wolf"
+      | "survived"
+      | "failed";
+  }
+  /** What a seer learned: the target's role. */
+  | { tag: "role"; val: RoleType };
 export interface Rule {
   vote: { tag: "public" | "private" };
 }
@@ -109,7 +119,11 @@ export interface DayResult {
 
 // ---- the engine ----------------------------------------------------------------------------
 
-/** The engine's two operations. Both throw an `Error` with the engine's message on bad input. */
+/**
+ * The engine's two operations. Both throw an `Error` with the engine's message on bad input;
+ * `processDay` also refuses (`invalid action: …`) any action of a living creature that is not
+ * one of its `availableActions` with one of its targets, or that is given twice.
+ */
 export interface Engine {
   createVillage(roles: Role[], rule: Rule): [Village, Today];
   processDay(village: Village, actions: Action[]): [DayResult, Village, Today];

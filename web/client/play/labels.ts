@@ -1,6 +1,12 @@
 /** Japanese names for the engine's words, shared by the demo and the play pages. */
 
-import type { ActionType, CauseOfDeath, RoleType, Team } from "../jinro.ts";
+import type {
+  ActionType,
+  CauseOfDeath,
+  LogResult,
+  RoleType,
+  Team,
+} from "../jinro.ts";
 import type { Phase, VisibleLog } from "./types.ts";
 
 export const ROLES: readonly RoleType[] = [
@@ -30,16 +36,18 @@ export const ROLE_LABEL: Record<RoleType, string> = {
 /** What each role does, in one line, for the player page. */
 export const ROLE_HELP: Record<RoleType, string> = {
   villager: "特別な力はありません。昼の投票で人狼を探します。",
-  seer: "毎晩ひとりを占い、人狼かどうかを知ります（0 日目の夜から）。",
+  seer: "毎晩ひとりを占い、その人の役職を知ります（0 日目の夜から）。",
   medium: "その日に処刑された人が人狼だったかを知ります。",
-  bodyguard: "1 日目から毎晩ひとりを護衛し、人狼の襲撃から守ります。",
+  bodyguard:
+    "1 日目から毎晩、自分以外のひとりを護衛し、人狼の襲撃から守ります。",
   wolf:
-    "1 日目から毎晩ひとりを襲撃します。生き残った人狼が他の人数以上になれば勝ち。",
-  madman: "人狼の味方です。噛む力はありませんが、占いや霊媒では人狼と出ます。",
+    "1 日目から毎晩、群れでひとりを襲撃します（選んだ狼が最も多い相手）。生き残った人狼が人間の数以上になれば勝ち。",
+  madman:
+    "人狼の味方をする人間です。噛む力はなく、霊媒では「人狼ではない」と出て、人数も人間として数えられます。",
   hamster:
-    "噛まれても死にませんが、占われると死にます。最後まで生き残れば単独勝利。",
+    "噛まれても死にませんが、占われると死にます。人数には数えられず、ゲーム終了時に生きていれば勝ち（恋人が残っていれば恋人の勝ち）。",
   lover:
-    "1 日目にひとりに求婚し、恋人になります。恋人ふたりだけが生き残れば勝ち。",
+    "1 日目にひとりに求婚し、恋人になります。どちらかが死ぬともう一方も死に、ゲーム終了時にふたりとも生きていれば勝ち。",
   bitch: "恋人の一種。本当の求婚か偽の求婚かを選べます。",
 };
 
@@ -70,7 +78,14 @@ export const RESULT_LABEL: Record<string, string> = {
   wolf: "人狼",
   "non-wolf": "人狼ではない",
   survived: "生存",
+  failed: "失敗",
 };
+
+/** A log's result in words; a divination names the role. */
+export const resultLabel = (
+  tag: LogResult["tag"],
+  role?: RoleType,
+): string => tag === "role" && role ? ROLE_LABEL[role] : RESULT_LABEL[tag];
 
 export const CAUSE_LABEL: Record<CauseOfDeath, string> = {
   executed: "処刑",
@@ -130,7 +145,9 @@ export function describeLog(log: VisibleLog): string {
   }
   const actor = log.actor ? `${log.actor.name} が ` : "";
   const target = log.target ? `${log.target.name} を` : "";
-  const result = log.result ? ` → ${RESULT_LABEL[log.result]}` : "";
+  const result = log.result
+    ? ` → ${resultLabel(log.result, log.resultRole)}`
+    : "";
   return `${actor}${target}${ACTION_LABEL[log.actionType]}${result}${after}`;
 }
 

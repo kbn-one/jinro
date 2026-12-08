@@ -1,63 +1,114 @@
 # Jinro Core Specification
 
-## vote
-1日目 以降、全員が自分以外の生存者1人を選ぶ
+エンジン (`lean-engine/Jinro/Engine.lean`) が実装しているルール。性質の一部は
+`lean-engine/Jinro/Proofs.lean` で証明し、場面ごとの例は `web/server/engine_rules.test.ts` にある。
 
-## 死者
-- 死者は投票も、役職のアクション (divine / guard / bite / love / fake_love) もできない
-- 死者が提出したアクションは無視され、その日の記録 (`Day.actions`) にも残らない
+## Day Number Convention
+```
+day 0 = setup (create_village直後、seer の divine のみ可能)
+day N (N>=1) = 求婚 (day 1 のみ) → 投票と処刑 → 夜のアクション
+```
+
+`process_day` 1 回が 1 日分。提出されたアクションは次の順で解決する。
+
+1. 求婚 (love / fake_love)。その日に成立した恋人は、その日の死にも連動する
+2. 投票と処刑。処刑された人と、その後追いで死ぬ人はここで死ぬ
+3. 夜。2 で死んだ人のアクションは無効。残った人の divine / guard / bite を同時に解決する
+4. 夜の死 (襲撃、呪殺) と、その後追い
+
+## バリデーション
+`process_day` は処理の前に全アクションを検査し、1 つでも不正ならエラーを返して何も処理しない
+(`invalid action: ...`)。
+
+- アクションは、その日の `availableActions` にある種類と対象の組でなければならない
+  (役職、日付、対象の生死、自分自身を対象にしない、など)
+- 対象は必須
+- 同じ人が同じ種類のアクションを 2 回出してはならない
+
+### 死者
+- 死者は投票も、役職のアクションもできない
+- 死者が提出したアクションは検査の前に無視され、その日の記録 (`Day.actions`) にも残らない
+- **死者は情報を得られない**: 死んだ日に自分宛てだった結果 (占い結果、霊媒結果、襲撃結果、求婚の通知)
+  は、ゲーム終了まで本人に見えない。全員宛ての公開ログ (誰が死んだか) は見える
+
+## vote
+- 1日目 以降、生存者全員が自分以外の生存者1人を選ぶ
+- 最多票の1人が処刑される。最多が同数なら処刑なし
+- 公開される死因は、処刑なら vote、それ以外 (襲撃、呪殺、後追い) は区別なく unknown。
+  本当の死因はゲーム終了後に公開される
 
 ## Role-Specific Rules
 
 ### seer
 - divine
   - 0日目以降毎日。自分以外の生存者から1人を選ぶ
-  - 結果は対象の役職名 (wolf / villager / hamster など)
+  - 結果は対象の役職名 (wolf / villager / madman / hamster など)
+  - 対象がその日に処刑されていたら結果は failed (何も分からない)
+  - 0日目の占いを「人間からランダムに1人」にするのはゲームマスター側のオプション (下記)
 
 ### medium
 - medium
   - 1日目以降、投票で処刑者が出た時に自動で通知
   - medium アクションを手動提出する必要はない
-  - 結果は wolf or not_wolf
+  - 結果は wolf or non_wolf。wolf になるのは役職 wolf だけで、狂人は non_wolf
 
 ### bodyguard
 - guard
-  - Day N (N>=1): can guard (protect one target from bite)
+  - Day N (N>=1): 自分以外の生存者1人を襲撃から守る
+  - ボディーガードが複数いれば、全員の護衛が有効
+  - 連続で同じ人を護衛できるかはエンジンでは問わない。ゲームマスター側のオプション (下記)
 
 ### wolf
-- Day N (N>=1): can bite (only at night, N>=1)
+- bite
+  - Day N (N>=1): 人狼以外の生存者1人を選ぶ (狂人も選べる)
+  - 襲撃は群れで1晩に1人。対象は、選んだ狼が最も多い相手。同数なら先に提出された方
+  - 結果は、その夜に生きている人狼全員に届く: dead か failed
+  - failed になるのは、対象が護衛されていた、対象がハムスターだった、対象がその日すでに
+    処刑 (または後追い) で死んでいた、のいずれか。人狼には理由は知らされない
+  - 処刑された狼の bite は数えない
+
+### madman
+- 人狼陣営の人間。アクションなし
+- 占いでは madman、霊媒では non_wolf。勝敗の人数では人間として数える
 
 ### lover
 - love
-  - Day 1: must choose partner (love action)
+  - Day 1: 自分以外の生存者1人に求婚する。ログは本人と相手の2人に届き、2人は恋人になる
 - suicide
-  - lover or loved が死ぬと相方はその日のうちに死ぬ
+  - 恋人の一方 (求婚した側でも、された側でも) が死ぬと、相方はその日のうちに死ぬ
 
 ### bitch
 lover と同じだが、 fake_love アクションが追加
 - fake_love
-  - Day 1: must choose partner (love action)
-  - 相手には love と同じ通知が行くが実際には lovers にならない
+  - Day 1: 自分以外の生存者1人を選ぶ
+  - 相手には love と同じ通知が行くが、実際には恋人にならない
+  - エンジンの出力 (ゲームマスターが見るもの) では、受信者が相手だけなので本物と区別できる
 
 ### hamster
-- bite されても死なない (after all log のみ)
+- bite されても死なない (人狼には failed。理由は after all log のみ)
 - divine target にされると死ぬ
+- 勝敗の人数には数えない
 
-## Victory Rules (Current Implementation)
-- 生存者が2人で、その2人が相互に恋人ペアなら恋人勝利
-- それ以外で生存人狼が 0 人なら村勝利
-- それ以外で生存人狼数 >= 生存村陣営数 なら人狼勝利
-- 上記のいずれかで勝敗が確定し、ハムスターが生存していればハムスター勝利で上書き
+## Victory Rules
+ゲームが終わるのは次のどちらか。人間 = 人狼でもハムスターでもない生存者
+(村人、占師、霊媒師、ボディーガード、狂人、恋人、悪女)。
 
----
+- 生存人狼が 0 人
+- 生存人狼数 >= 生存している人間の数
 
-## Day Number Convention
-```
-day 0 = setup (create_village直後、seer の divine は可能)
-day 1 = vote + night actions
-day N (N>=1) = vote + night actions
-```
+終わった時点で、上から順に勝者を決める。
 
-Each `process_day` call represents one full cycle (night + day voting).
+1. 恋人の2人 (求婚で成立した組) が揃って生存していれば恋人勝利
+2. ハムスターが生存していればハムスター勝利
+3. 人狼が 0 人なら村勝利、そうでなければ人狼勝利 (狂人も人狼側)
 
+### 未決定
+- 求婚された人狼 (恋狼) を人狼として数えるか。今は人狼として数えている
+- 恋狼が生きている間はゲームを続行するか (恋狼以外の狼の全滅、または恋狼の死まで)。今は続行しない
 
+## ゲームマスター側のオプション
+エンジンの外、部屋 (`web/server/game/room.ts`) が持つ。部屋を作るときに `options` で指定する。
+
+- `firstDivine`: `free` (既定。占師が選ぶ) / `random` (0日目は部屋が占師ごとに、人狼でも
+  ハムスターでもない1人をランダムに選んで占う。占師は選べない)
+- `consecutiveGuard`: `true` (既定) / `false` (前の晩に護衛した相手は選べない)

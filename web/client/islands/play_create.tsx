@@ -40,6 +40,8 @@ export const PlayCreate = clientEntry(
   function PlayCreate(handle: Handle) {
     let counts = fromPreset(PRESETS[0].counts);
     let vote: "public" | "private" = "public";
+    let firstDivine: "free" | "random" = "free";
+    let consecutiveGuard = true;
     let busy = false;
     let error: string | null = null;
     let mine: Saved[] = [];
@@ -60,6 +62,7 @@ export const PlayCreate = clientEntry(
         const { roomId, roomKey } = await api.create({
           roles,
           rule: { vote: { tag: vote } },
+          options: { firstDivine, consecutiveGuard },
         });
         remember({ kind: "owner", room: roomId, key: roomKey });
         location.href = links.owner(roomId, roomKey);
@@ -147,6 +150,42 @@ export const PlayCreate = clientEntry(
                   ]}
                 >
                   {v === "public" ? "公開" : "非公開"}
+                </button>
+              ))}
+            </div>
+            <div mix={rowStyle}>
+              <span>0 日目の占い:</span>
+              {(["free", "random"] as const).map((v) => (
+                <button
+                  type="button"
+                  aria-pressed={firstDivine === v ? "true" : "false"}
+                  mix={[
+                    buttonStyle,
+                    on("click", () => {
+                      firstDivine = v;
+                      handle.update();
+                    }),
+                  ]}
+                >
+                  {v === "free" ? "占師が選ぶ" : "人間からランダム"}
+                </button>
+              ))}
+            </div>
+            <div mix={rowStyle}>
+              <span>連続護衛:</span>
+              {([true, false] as const).map((v) => (
+                <button
+                  type="button"
+                  aria-pressed={consecutiveGuard === v ? "true" : "false"}
+                  mix={[
+                    buttonStyle,
+                    on("click", () => {
+                      consecutiveGuard = v;
+                      handle.update();
+                    }),
+                  ]}
+                >
+                  {v ? "あり" : "なし"}
                 </button>
               ))}
             </div>

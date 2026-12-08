@@ -1,15 +1,17 @@
 /**
  * Seeded random games for regression-testing the engine.
  *
- * `playGame` drives an engine through one game — random role mix, mostly legal actions plus some
- * the UI would never offer (dead actors, wrong roles, any target) — and returns a SHA-256 of every
- * response (canonical JSON, keys sorted). `engine_regression.test.ts` compares those against
+ * `playGame` drives an engine through one game — random role mix, legal actions, and now and
+ * then one the UI would never offer (a dead actor, a wrong role, any target), which the engine
+ * either drops (a dead actor) or refuses, in which case the day is played again without it — and
+ * returns a SHA-256 of every response (canonical JSON, keys sorted; a refusal by its message). `engine_regression.test.ts` compares those against
  * `engine_games.fixture.json`.
  *
  * The fixture was recorded when the Lean engine replaced the Rust one, after 40 games had matched
  * between the two byte for byte, and re-recorded when the shuffle below changed. The WasmGC build
- * matched it when it replaced the Lasm build. Regenerate it only for an intended change of the
- * rules:
+ * matched it when it replaced the Lasm build. It was re-recorded for the rules of 2026-12
+ * (docs/CORE_SPEC.md: validation, execution before the night, the pack's one bite, …).
+ * Regenerate it only for an intended change of the rules:
  *
  *   deno run -R -W --allow-env=BASE_URL web/server/engine_games.ts
  */
@@ -108,6 +110,7 @@ export async function playGame(
         }
       }
     }
+    const legal = actions.length;
     if (rand() < 0.4) {
       actions.push({
         actor: pick(ids),
@@ -117,7 +120,8 @@ export async function playGame(
         target: rand() < 0.9 ? pick(ids) : undefined,
       });
     }
-    // Shuffle, since order matters (first guard wins, logs follow action order). Fisher–Yates,
+    const extra = actions[legal];
+    // Shuffle, since order matters (the pack's tie-break, logs follow action order). Fisher–Yates,
     // not `sort(() => rand() - 0.5)`: with an inconsistent comparator the order is
     // implementation-defined, and V8 really does sort differently once the JIT optimizes it.
     for (let i = actions.length - 1; i > 0; i--) {
@@ -125,7 +129,17 @@ export async function playGame(
       [actions[i], actions[j]] = [actions[j], actions[i]];
     }
     let result;
-    [result, village, today] = engine.processDay(village, actions);
+    try {
+      [result, village, today] = engine.processDay(village, actions);
+    } catch (e) {
+      // Only the off-path action can be refused: record the refusal, play the day without it.
+      if (!extra) throw e;
+      hashes.push(await sha256(String(e instanceof Error ? e.message : e)));
+      [result, village, today] = engine.processDay(
+        village,
+        actions.filter((a) => a !== extra),
+      );
+    }
     hashes.push(await sha256(canonical([result, village, today])));
   }
   return hashes;

@@ -34,25 +34,26 @@ jinro/
 
 Implemented roles:
 - `villager` : 村人 (1日目以降投票のみ)
-- `seer` :  占師 (0日目夜から占う)
+- `seer` :  占師 (0日目夜から占う。結果は対象の役職名)
 - `medium` : 霊媒師 (その日に投票で処刑された人物の人狼判定を知る)
-- `bodyguard` : ボディーガード (護衛)
-- `wolf` : 人狼 (襲撃)
-- `madman`: 狂人 (人狼チームの人間)
-- `hamster`: ハムスター人間 (噛まれても死なない、占われると死体になる)
+- `bodyguard` : ボディーガード (自分以外を護衛)
+- `wolf` : 人狼 (襲撃。群れで1晩に1人)
+- `madman`: 狂人 (人狼チームの人間。霊媒では人狼ではない、人数は人間として数える)
+- `hamster`: ハムスター人間 (噛まれても死なない、占われると死体になる、人数に数えない)
 - `lover` : 恋人 (自分以外の1人に求婚し、2人で恋人チームを形成する)
 - `bitch` : 悪女 (恋人の亜種)
 
 ### 勝利条件
-- 生存人狼がゼロになるとゲーム終了
-  - ハムスターが生存してればハムスター陣営勝利
+詳細と解決順は `docs/CORE_SPEC.md` (これが正)。
+
+- ゲーム終了: 生存人狼がゼロ、または 生存人狼数 >= 生存している人間の数
+  (人間 = 人狼でもハムスターでもない者。狂人、恋人、悪女も人間)
+- 終了時、上から順に
   - 恋人が揃って生存していたら恋人陣営勝利
-  - それ以外なら村チーム勝利
-- 生存人数の過半数が人狼になった時
-  - 恋狼が生存している場合は恋狼以外の狼が全滅するか、恋狼が死ぬまで続行
-  - 恋狼が生き残れば恋人陣営勝利
-  - 恋人がおらず、ハムスターが生存していればハムスター勝利
-  - 恋狼がいなければ人狼、狂人勝利
+  - ハムスターが生存していればハムスター陣営勝利
+  - 人狼がゼロなら村チーム勝利、そうでなければ人狼、狂人勝利
+- 未決定: 恋狼 (求婚された人狼) を人狼として数えるか、恋狼の生存中は続行するか
+  (今は数える、続行しない)
 
 ### Core Functions
 
@@ -120,7 +121,7 @@ type Today {
   creature_statuses: Array[CreatureStatus]
 }
 
-// アクション実行
+// アクション実行 (先に全アクションを検査し、不正が1つでもあればエラー)
 fn process_day(village: Village, actions: Array[Action]) -> (Village, Array[Log], Today)
 
 ```
@@ -170,7 +171,7 @@ while(today.winner is null){
   install` sets up both — elan through mise, Lean through elan) into
   `web/client/static/jinro/jinro.wasm` (generated, git-ignored); run it before
   `deno task test`, `deno task dev` or `deno task build`. Size breakdown:
-  `lean-engine/SIZE.md` (~115 KB raw, ~32 KB brotli; proofs add nothing).
+  `lean-engine/SIZE.md` (~122 KB raw, ~34 KB brotli; proofs add nothing).
 - `web/client/jinro.ts` instantiates it once and calls `run(request)`: a JSON
   string in, a JSON string out. Strings cross through the JS String Builtins,
   or JS stand-ins where those are missing, so only WasmGC is required. The wire
@@ -179,6 +180,9 @@ while(today.winner is null){
   (`engine_games.ts`) and compares each response's hash with
   `engine_games.fixture.json`. A rules change that alters answers must
   regenerate it on purpose (see `engine_games.ts`).
+- `web/server/engine_rules.test.ts` plays the rules of `docs/CORE_SPEC.md` one situation at a
+  time (the madman as a human, couples, who wins, a failed bite, the execution before the night,
+  the dead learning nothing, the pack's one bite, validation).
 - `web/server/engine_protocol.test.ts` checks the exact response text for
   malformed, non-ASCII and other off-path requests against
   `engine_protocol.fixture.json` (recorded from the former Lasm build).
@@ -198,7 +202,9 @@ while(today.winner is null){
   `web/client/play/types.ts`). Creating a room gives `roomId` + `roomKey`,
   joining gives `playId` + `playKey`; keys are `Authorization: Bearer`, stored
   only as SHA-256. No clock on the server: the owner's `go` starts the game,
-  then ends each day with the actions submitted so far. Pages (`/play`,
+  then ends each day with the actions submitted so far. House rules the
+  engine leaves open are room `options` (`firstDivine`: `free` / `random`,
+  `consecutiveGuard`), applied in `room.ts`. Pages (`/play`,
   `/play/owner`, `/play/join`, `/play/me`) carry ids and keys in the URL
   fragment and poll; a player's page shows only their own view and gives the
   agent instructions (`play/instructions.ts`) to copy. The pages need the API

@@ -23,7 +23,7 @@ import {
 import {
   ACTION_LABEL,
   PRESETS,
-  RESULT_LABEL,
+  resultLabel,
   ROLE_LABEL,
   ROLES,
   TEAM_LABEL,
@@ -161,8 +161,9 @@ export const JinroDemo = clientEntry(
     const describe = (log: Log): string => {
       const head = log.actor ? `${roleOf(log.actor)} → ` : "";
       const target = log.target ? roleOf(log.target) : "";
-      const result = log.logResult
-        ? `：${RESULT_LABEL[log.logResult.tag]}`
+      const r = log.logResult;
+      const result = r
+        ? `：${resultLabel(r.tag, r.tag === "role" ? r.val : undefined)}`
         : "";
       return `${head}${ACTION_LABEL[log.actionType]} ${target}${result}`;
     };

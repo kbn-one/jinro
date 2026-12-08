@@ -107,6 +107,7 @@ export const roomsController = createController(routes.api.rooms, {
           keyHash: await hashKey(roomKey),
           roles: b.roles,
           rule: b.rule,
+          options: b.options,
         });
         await getRoomStore().create(room);
         return json({ roomId: room.roomId, roomKey }, 201);
