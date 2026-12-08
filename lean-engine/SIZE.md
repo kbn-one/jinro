@@ -5,13 +5,13 @@
 `deno task wasm` compiles `Jinro.Wire.run` (the rules and the JSON protocol, `Lean.Json`
 included) with `WasmGC/Emit.lean`; the shipped file has its debug names stripped.
 Compressed sizes: gzip -9, brotli quality 11. The table was measured again on 2026-12-08, after
-the rules grew (validation, the order of the day, …: about 7 KB raw); the breakdown below it is
+the rules grew (validation, the order of the day, …: about 6 KB raw); the breakdown below it is
 from before that.
 
 | Build | raw (B) | gzip (B) | brotli (B) |
 | --- | ---: | ---: | ---: |
-| `web/client/static/jinro/jinro.wasm` (what ships) | 121,969 | 45,601 | 34,220 |
-| the same with debug names (`lean-engine/.lake/jinro.wasm`) | 200,880 | 73,506 | 51,303 |
+| `web/client/static/jinro/jinro.wasm` (what ships) | 121,033 | 45,213 | 34,109 |
+| the same with debug names (`lean-engine/.lake/jinro.wasm`) | 199,314 | 72,976 | 50,705 |
 | the Lasm build it replaced (below) | 839,559 | 200,730 | 158,444 |
 
 Where its ~109 KB of code goes (measured from the function bodies, 2026-11-23):

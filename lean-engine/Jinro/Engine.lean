@@ -34,11 +34,8 @@ inductive CauseOfDeath where
 
 inductive LogResult where
   | dead | guarded | partnered | wolf | nonWolf | survived
-  /-- A bite that killed nobody; the wolves are not told why. Also a divination of someone
-      already executed. -/
+  /-- A bite that killed nobody; the wolves are not told why. -/
   | failed
-  /-- What the seer learns: the target's role. -/
-  | role (r : RoleType)
   deriving BEq, DecidableEq, Repr, Inhabited
 
 inductive Receivers where
@@ -120,8 +117,8 @@ def teamOf : RoleType → Team
   -- The hamster has no team of its own here; it only takes the win when it survives.
   | _ => .villagers
 
-/-- A real wolf. The madman is on the wolves' team but is a human: the medium sees "not a wolf",
-    the wolves can bite them, and they count as a human when the game is decided. -/
+/-- A real wolf. The madman is on the wolves' team but is a human: the seer and the medium see
+    "not a wolf", the wolves can bite them, and they count as a human when the game is decided. -/
 def isWolf (v : Village) (id : Cid) : Bool :=
   v.roles[id]? == some .wolf
 
@@ -244,21 +241,16 @@ def resolveLove (v : Village) (st : DayState) (a : Action) : DayState :=
   | .fakeLove, some .bitch, some t => st.addLog (loveLog a.actor t false)
   | _, _, _ => st
 
+/-- What the seer learns: a wolf or not, nothing more. -/
 def divineResult (v : Village) (t : Cid) : LogResult :=
-  match v.roles[t]? with
-  | some r => .role r
-  | none => .nonWolf
+  if isWolf v t then .wolf else .nonWolf
 
-/-- A seer's or a bodyguard's night. `gone` is the day as the execution left it: someone who is
-    gone by night cannot be divined. -/
-def resolveNight (v : Village) (gone : DayState) (st : DayState) (a : Action) : DayState :=
+/-- A seer's or a bodyguard's night. Divining someone executed today works as on anyone else. -/
+def resolveNight (v : Village) (st : DayState) (a : Action) : DayState :=
   match a.actionType, v.roles[a.actor]?, a.target with
   | .divine, some .seer, some t =>
-    if gone.isDying t then
-      st.addLog (privateLog a.actor .divine (some t) .failed)
-    else
-      let st := st.addLog (privateLog a.actor .divine (some t) (divineResult v t))
-      if isHamster v t then st.addDeath t .hamsterCurse else st
+    let st := st.addLog (privateLog a.actor .divine (some t) (divineResult v t))
+    if isHamster v t then st.addDeath t .hamsterCurse else st
   | .guard, some .bodyguard, some t => st.addLog (privateLog a.actor .guard (some t) .guarded)
   | _, _, _ => st
 
@@ -369,7 +361,7 @@ def processDay (v : Village) (submitted : Array Action) : Village × DayResult :
     | some t => notifyExecution v (resolveDeathChain v (st.addDeath t .vote)) t
     | none => st
   let night := actions.filter fun a => !gone.isDying a.actor
-  let st := resolveBite v night gone (night.foldl (resolveNight v gone) gone)
+  let st := resolveBite v night gone (night.foldl (resolveNight v) gone)
   let st := publishDeaths (resolveDeathChain v st)
   ({ v with days := v.days.push ⟨actions, st.logs⟩ }, ⟨voted, st.deaths, st.logs⟩)
 

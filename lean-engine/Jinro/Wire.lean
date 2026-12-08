@@ -55,7 +55,7 @@ def actionOf : String → M ActionType
 
 def resultStr : LogResult → String
   | .dead => "dead" | .guarded => "guarded" | .partnered => "partnered" | .wolf => "wolf"
-  | .nonWolf => "non-wolf" | .survived => "survived" | .failed => "failed" | .role _ => "role"
+  | .nonWolf => "non-wolf" | .survived => "survived" | .failed => "failed"
 
 def resultOf : String → M LogResult
   | "dead" => pure .dead | "guarded" => pure .guarded | "partnered" => pure .partnered
@@ -119,16 +119,10 @@ def receiversIn (ids : Ids) (j : Json) : M Receivers := do
     pure (.only (← rs.mapM fun r => do ids.idx (← str r)))
   | t => throw s!"bad request: unknown receivers: {t}"
 
-/-- `{"tag":"dead"}`, …, or what a seer learned: `{"tag":"role","val":"madman"}`. -/
-def resultIn (j : Json) : M LogResult := do
-  match ← tag j with
-  | "role" => do pure (.role (← roleOf (← str (← field j "val"))))
-  | t => resultOf t
-
 def logIn (ids : Ids) (j : Json) : M Log := do
   pure ⟨← receiversIn ids (← field j "receivers"), ← actionOf (← str (← field j "actionType")),
     ← ids.optIdx (optField j "actor"), ← ids.optIdx (optField j "target"),
-    ← (optField j "logResult").mapM resultIn⟩
+    ← (optField j "logResult").mapM fun r => do resultOf (← tag r)⟩
 
 /-- A creature as given: its id, its role type, and its `opts` (echoed back as they came). -/
 structure Creature where
@@ -179,10 +173,6 @@ def actionOut (ids : Ids) (a : Action) : Json :=
   obj [("actor", idOut ids a.actor), ("actionType", (actionStr a.actionType : Json)),
     ("target", a.target.map (idOut ids))]
 
-def resultOut : LogResult → Json
-  | .role r => Json.mkObj [("tag", "role"), ("val", roleStr r)]
-  | r => tagged (resultStr r)
-
 def logId (day index : Nat) : String := s!"{day}-{index}"
 
 def logOut (ids : Ids) (day index : Nat) (l : Log) : Json :=
@@ -192,7 +182,7 @@ def logOut (ids : Ids) (day index : Nat) (l : Log) : Json :=
     | .only rs => Json.mkObj [("tag", "only"), ("val", Json.arr (rs.map (idOut ids)))]
   obj [("id", (logId day index : Json)), ("receivers", receivers),
     ("actionType", (actionStr l.actionType : Json)), ("actor", l.actor.map (idOut ids)),
-    ("target", l.target.map (idOut ids)), ("logResult", l.result.map resultOut)]
+    ("target", l.target.map (idOut ids)), ("logResult", l.result.map (tagged ∘ resultStr))]
 
 def errorStr : ActionError → String
   | .notAvailable => "the actor cannot do that today"

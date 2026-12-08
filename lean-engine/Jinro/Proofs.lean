@@ -117,16 +117,20 @@ theorem hamsterAlive_of_winner (v : Village) (h : winner v = some .hamsters) :
 
 /-! ## Roles and judgements -/
 
-/-- The madman is a human: never a wolf to the medium, to the bite or to the head count. -/
+/-- The madman is a human: never a wolf to the seer, the medium, the bite or the head count. -/
 theorem madman_not_wolf (v : Village) (c : Cid) (h : v.roles[c]? = some .madman) :
     isWolf v c = false := by
   simp only [isWolf, h]
   rfl
 
-/-- The seer is told the target's role, whatever it is. -/
-theorem divineResult_role (v : Village) (c : Cid) (r : RoleType) (h : v.roles[c]? = some r) :
-    divineResult v c = .role r := by
-  simp [divineResult, h]
+/-- The seer is told "a wolf" of wolves only; of everyone else, the madman included, "not a
+    wolf". -/
+theorem divineResult_spec (v : Village) (c : Cid) :
+    divineResult v c = if v.roles[c]? = some .wolf then .wolf else .nonWolf := by
+  unfold divineResult isWolf
+  cases v.roles[c]? with
+  | none => rfl
+  | some r => cases r <;> rfl
 
 /-! ## Validation -/
 

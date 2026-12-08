@@ -52,7 +52,7 @@ function play(roles: RoleType[], ...days: Act[][]) {
 const find = (logs: Log[], actionType: string, tag: string) =>
   logs.find((l) => l.actionType === actionType && l.logResult?.tag === tag);
 
-Deno.test("the madman is a human: divined as madman, not a wolf to the medium, counted as human", () => {
+Deno.test("the madman is a human: not a wolf to the seer or the medium, counted as human", () => {
   // c1 wolf, c2 madman, c3 seer, c4 medium, c5 villager
   const roles: RoleType[] = ["wolf", "madman", "seer", "medium", "villager"];
   const g = play(roles, [[3, "divine", 2]], [
@@ -60,7 +60,7 @@ Deno.test("the madman is a human: divined as madman, not a wolf to the medium, c
     [3, "vote", 2],
     [4, "vote", 2],
   ]);
-  assertEquals(g.seen(3)[0].logResult, { tag: "role", val: "madman" });
+  assertEquals(g.seen(3)[0].logResult, { tag: "non-wolf" });
   assertEquals(find(g.seen(4), "medium", "non-wolf")?.target, "c2");
   // The wolves may bite the madman.
   assert(play(roles).targets(1, "bite") === undefined);
@@ -196,9 +196,12 @@ Deno.test("the execution comes first: the bite on the executed fails, the execut
     [3, "vote", 1],
     [4, "vote", 1],
     [1, "bite", 5],
+    [2, "divine", 1],
   ]);
   assertEquals(h.deads, ["c1"]);
   assert(!h.last.some((l) => l.actionType === "bite"));
+  // Divining the executed works as on anyone else.
+  assertEquals(find(h.seen(2), "divine", "wolf")?.target, "c1");
 });
 
 Deno.test("the dead learn nothing", () => {
@@ -219,7 +222,7 @@ Deno.test("the dead learn nothing", () => {
   ]);
   assertEquals(g.deads.sort(), ["c2", "c5"]);
   // The divination happened (the game master has it) but the bitten seer does not see it.
-  assertEquals(find(g.last, "divine", "role")?.target, "c1");
+  assertEquals(find(g.last, "divine", "wolf")?.target, "c1");
   assert(!g.seen(2).some((l) => l.actionType === "divine"));
   // The medium lived, and knows.
   assertEquals(find(g.seen(3), "medium", "non-wolf")?.target, "c5");

@@ -42,15 +42,15 @@ day N (N>=1) = 求婚 (day 1 のみ) → 投票と処刑 → 夜のアクショ�
 ### seer
 - divine
   - 0日目以降毎日。自分以外の生存者から1人を選ぶ
-  - 結果は対象の役職名 (wolf / villager / madman / hamster など)
-  - 対象がその日に処刑されていたら結果は failed (何も分からない)
+  - 結果は wolf or non_wolf。wolf になるのは役職 wolf だけで、狂人は non_wolf
+  - 対象がその日に処刑されていても、通常どおり結果を返す
   - 0日目の占いを「人間からランダムに1人」にするのはゲームマスター側のオプション (下記)
 
 ### medium
 - medium
   - 1日目以降、投票で処刑者が出た時に自動で通知
   - medium アクションを手動提出する必要はない
-  - 結果は wolf or non_wolf。wolf になるのは役職 wolf だけで、狂人は non_wolf
+  - 結果は wolf or non_wolf (占いと同じ判定)
 
 ### bodyguard
 - guard
@@ -69,7 +69,7 @@ day N (N>=1) = 求婚 (day 1 のみ) → 投票と処刑 → 夜のアクショ�
 
 ### madman
 - 人狼陣営の人間。アクションなし
-- 占いでは madman、霊媒では non_wolf。勝敗の人数では人間として数える
+- 占いでも霊媒でも non_wolf。勝敗の人数では人間として数える
 
 ### lover
 - love

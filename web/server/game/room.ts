@@ -411,10 +411,7 @@ export function playerView(room: Room, playId: string): PlayerView {
       const actor = target(l.actor), tgt = target(l.target);
       if (actor) log.actor = actor;
       if (tgt) log.target = tgt;
-      if (l.logResult) {
-        log.result = l.logResult.tag;
-        if (l.logResult.tag === "role") log.resultRole = l.logResult.val;
-      }
+      if (l.logResult) log.result = l.logResult.tag;
       return [log];
     });
   }

@@ -124,8 +124,6 @@ export interface VisibleLog {
   actor?: Target;
   target?: Target;
   result?: LogResult["tag"];
-  /** With `result: "role"` (a divination): the role the seer saw. */
-  resultRole?: RoleType;
   /** `all`: everyone saw it; `afterall`: revealed when the game ended; `only`: a few did. */
   receivers: "all" | "afterall" | "only";
 }

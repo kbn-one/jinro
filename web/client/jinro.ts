@@ -45,19 +45,16 @@ export type Receivers =
   | { tag: "all" }
   | { tag: "afterall" }
   | { tag: "only"; val: CreatureId[] };
-export type LogResult =
-  | {
-    tag:
-      | "dead"
-      | "guarded"
-      | "partnered"
-      | "wolf"
-      | "non-wolf"
-      | "survived"
-      | "failed";
-  }
-  /** What a seer learned: the target's role. */
-  | { tag: "role"; val: RoleType };
+export type LogResult = {
+  tag:
+    | "dead"
+    | "guarded"
+    | "partnered"
+    | "wolf"
+    | "non-wolf"
+    | "survived"
+    | "failed";
+};
 export interface Rule {
   vote: { tag: "public" | "private" };
 }

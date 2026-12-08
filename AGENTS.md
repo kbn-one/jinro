@@ -34,11 +34,11 @@ jinro/
 
 Implemented roles:
 - `villager` : 村人 (1日目以降投票のみ)
-- `seer` :  占師 (0日目夜から占う。結果は対象の役職名)
+- `seer` :  占師 (0日目夜から占う。結果は人狼かどうか)
 - `medium` : 霊媒師 (その日に投票で処刑された人物の人狼判定を知る)
 - `bodyguard` : ボディーガード (自分以外を護衛)
 - `wolf` : 人狼 (襲撃。群れで1晩に1人)
-- `madman`: 狂人 (人狼チームの人間。霊媒では人狼ではない、人数は人間として数える)
+- `madman`: 狂人 (人狼チームの人間。占い、霊媒では人狼ではない、人数は人間として数える)
 - `hamster`: ハムスター人間 (噛まれても死なない、占われると死体になる、人数に数えない)
 - `lover` : 恋人 (自分以外の1人に求婚し、2人で恋人チームを形成する)
 - `bitch` : 悪女 (恋人の亜種)
@@ -171,7 +171,7 @@ while(today.winner is null){
   install` sets up both — elan through mise, Lean through elan) into
   `web/client/static/jinro/jinro.wasm` (generated, git-ignored); run it before
   `deno task test`, `deno task dev` or `deno task build`. Size breakdown:
-  `lean-engine/SIZE.md` (~122 KB raw, ~34 KB brotli; proofs add nothing).
+  `lean-engine/SIZE.md` (~121 KB raw, ~34 KB brotli; proofs add nothing).
 - `web/client/jinro.ts` instantiates it once and calls `run(request)`: a JSON
   string in, a JSON string out. Strings cross through the JS String Builtins,
   or JS stand-ins where those are missing, so only WasmGC is required. The wire

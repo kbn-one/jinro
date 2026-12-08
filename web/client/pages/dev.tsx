@@ -76,7 +76,7 @@ const insides = [
   {
     title: "自作の WasmGC 出力",
     body:
-      "Lean の C ランタイムを使わず WasmGC へ直接コンパイル。約 122 KB、brotli で約 34 KB。",
+      "Lean の C ランタイムを使わず WasmGC へ直接コンパイル。約 121 KB、brotli で約 34 KB。",
   },
   {
     title: "JSON を入れて JSON が出る",

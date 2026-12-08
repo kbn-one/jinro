@@ -5,8 +5,7 @@
  * `engine_protocol.fixture.json` was recorded from the Lasm build (Lean's C runtime) when the
  * WasmGC build replaced it, and the WasmGC build matched it byte for byte (as it did on every
  * request of the 40 regression games). `engine_protocol.test.ts` keeps it that way. The last two
- * answers were re-recorded for the rules of 2026-12 (a vote on day 0 is refused; a divination
- * names the role). Regenerate only for an intended change of the protocol:
+ * answers were re-recorded for the rules of 2026-12 (a vote on day 0 is refused). Regenerate only for an intended change of the protocol:
  *
  *   deno run -R -W --allow-env=BASE_URL web/server/engine_protocol.ts
  */

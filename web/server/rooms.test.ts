@@ -136,8 +136,7 @@ Deno.test("a whole game over the API, each player seeing only their own", async 
   const seerAfter = await view(seer);
   const divine = seerAfter.you.logs.find((l) => l.actionType === "divine");
   assertEquals(divine?.target?.name, players[wolf].name);
-  assertEquals(divine?.result, "role");
-  assertEquals(divine?.resultRole, "wolf");
+  assertEquals(divine?.result, "wolf");
   // The wolf does not see the seer's result.
   assert(!(await view(wolf)).you.logs.some((l) => l.actionType === "divine"));
 
@@ -208,8 +207,7 @@ Deno.test("room options: a random first divination, no guarding the same person 
   const first = (await view(seer)).you.logs.find((l) =>
     l.actionType === "divine"
   );
-  assertEquals(first?.result, "role");
-  assert(first?.resultRole !== "wolf" && first?.resultRole !== "hamster");
+  assertEquals(first?.result, "non-wolf");
   assert((await view(seer)).room.players.every((p) => p.alive));
 
   // Day 1: the bodyguard guards someone (never themselves)…
