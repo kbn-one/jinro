@@ -33,7 +33,7 @@ const engineCode = `export interface Engine {
     [DayResult, Village, Today];
 }
 
-// 遊ぶ側のループ
+// ゲームマスターのループ
 let [village, today] = engine.createVillage(roles, rule);
 while (!today.winner) {
   const actions = await collect(today);
@@ -64,6 +64,29 @@ const receivers = [
     tag: "afterall",
     body:
       "ゲームが終わってから全員に。本当の死因など、終わるまで伏せておく情報。",
+  },
+];
+
+/** The two parts, as `AGENTS.md` and `docs/CORE_SPEC.md` define them. */
+const parts = [
+  {
+    title: "エンジン",
+    lead: "ルールそのもの。Lean で書いた、状態を持たない純粋関数。",
+    items: [
+      "村と 1 日ぶんの行動を受け取り、次の村とその日の結果を返す",
+      "誰が死んだか、勝者は誰か、どのログを誰が見てよいかを決める",
+      "プレイヤーとは話さない。保存も通信も時計も持たない",
+    ],
+  },
+  {
+    title: "ゲームマスター",
+    lead: "プレイヤーとエンジンの間に立ち、ゲームを進める側。",
+    items: [
+      "各プレイヤーから行動を集め、エンジンを呼ぶ",
+      "結果のログを、それぞれが見てよい分だけ届ける",
+      "村を保存し、いつ 1 日を締めるかを決める",
+      "エンジンが決めないことを決める。たとえば投票や噛みの同数は、決選投票をするか、システム票で無作為に割るか",
+    ],
   },
 ];
 
@@ -101,6 +124,30 @@ export default function Dev(_handle: Handle) {
         </div>
       </section>
 
+      <section mix={[wrapStyle, sectionStyle]}>
+        <h2 mix={h2Style}>エンジンとゲームマスター</h2>
+        <p mix={leadStyle}>
+          jinro
+          はふたつに分かれています。ルールを決めるエンジンと、プレイヤーとやりとりしてエンジンを動かすゲームマスター。エンジンはひとつ、ゲームマスターはいくつでも作れます。
+        </p>
+        <div mix={partsStyle}>
+          {parts.map((p) => (
+            <div mix={cardStyle}>
+              <h3>{p.title}</h3>
+              <p>{p.lead}</p>
+              <ul>
+                {p.items.map((i) => <li key={i}>{i}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <p mix={noteStyle}>
+          <a href={routes.friends.href()}>友達と遊ぶ</a>{" "}
+          の部屋も、ブラウザの wasm
+          デモも、このエンジンを動かすゲームマスターのひとつです。あなたのアプリも、別のゲームマスターになれます。
+        </p>
+      </section>
+
       <section mix={[wrapStyle, splitStyle(false)]}>
         <div mix={proseStyle}>
           <h2 mix={h2Style}>インターフェース</h2>
@@ -123,7 +170,7 @@ export default function Dev(_handle: Handle) {
             </li>
             <li>
               <strong>DayResult</strong>{" "}
-              はその日の結果。処刑された人、死んだ人、そして出来事のログ。
+              はその日の結果。処刑された人、死んだ人、出来事のログ。投票や噛みが同数だったときは、その候補。
             </li>
           </ul>
         </div>
@@ -280,6 +327,27 @@ const codeStyle = css({
     color: "#f4f2ff",
   },
   "& pre code": { background: "none", padding: 0, color: "inherit" },
+});
+
+const partsStyle = css({
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(18rem, 1fr))",
+  gap: "1.25rem",
+  "& ul": {
+    margin: 0,
+    paddingLeft: "1.2em",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.4rem",
+    color: palette.sub,
+    fontSize: "0.95rem",
+  },
+});
+
+const noteStyle = css({
+  margin: 0,
+  color: palette.sub,
+  "& a": { color: palette.ink, fontWeight: 700 },
 });
 
 const insidesStyle = css({
