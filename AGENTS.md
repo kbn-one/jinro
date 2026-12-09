@@ -197,7 +197,8 @@ while(today.winner is null){
   regenerate it on purpose (see `engine_games.ts`).
 - `web/server/engine_rules.test.ts` plays the rules of `docs/CORE_SPEC.md` one situation at a
   time (the madman as a human, couples, who wins, a failed bite, the execution before the night,
-  the dead learning nothing, the pack's one bite, validation).
+  the dead learning nothing, the pack's one bite, validation, the judgement after the
+  execution, every log open after the game).
 - `web/server/engine_protocol.test.ts` checks the exact response text for
   malformed, non-ASCII and other off-path requests against
   `engine_protocol.fixture.json` (recorded from the former Lasm build).
@@ -222,7 +223,9 @@ while(today.winner is null){
   only as SHA-256. No clock on the server: the owner's `go` starts the game,
   then ends each day with the actions submitted so far. House rules the
   engine leaves open are room `options` (`firstDivine`: `free` / `random`,
-  `consecutiveGuard`), applied in `room.ts`. Pages (`/play`,
+  `consecutiveGuard`), applied in `room.ts`; the room also publishes the votes when the rule
+  is a public vote, tells the wolves who their pack is, and keeps teams to itself until the
+  game is over (the engine has no rule options and rolls no dice). Pages (`/play`,
   `/play/owner`, `/play/join`, `/play/me`) carry ids and keys in the URL
   fragment and poll; a player's page shows only their own view and gives the
   agent instructions (`play/instructions.ts`) to copy. The pages need the API

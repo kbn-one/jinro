@@ -204,6 +204,54 @@ Deno.test("the execution comes first: the bite on the executed fails, the execut
   assertEquals(find(h.seen(2), "divine", "wolf")?.target, "c1");
 });
 
+Deno.test("the game is judged after the execution: once decided, there is no night", () => {
+  // c1 wolf, c2 lover, c3 villager, c4 villager, c5 villager
+  const roles: RoleType[] = [
+    "wolf",
+    "lover",
+    "villager",
+    "villager",
+    "villager",
+  ];
+  // The last wolf is executed: the day ends there, and the seer's divination never happens.
+  const g = play(["wolf", "seer", "hamster", "villager", "villager"], [], [
+    [2, "vote", 1],
+    [3, "vote", 1],
+    [4, "vote", 1],
+    [2, "divine", 3],
+  ]);
+  assertEquals(g.deads, ["c1"]);
+  assert(!g.last.some((l) => l.actionType === "divine"));
+  assertEquals(g.today.winner, "hamsters");
+  // Two wolves, three humans; a human is executed: 2 against 2, the wolves have it, and the
+  // couple is not bitten apart that night.
+  const h = play(["wolf", "wolf", "lover", "villager", "villager"], [], [
+    [3, "love", 4],
+    [1, "vote", 5],
+    [2, "vote", 5],
+    [1, "bite", 4],
+    [2, "bite", 4],
+  ]);
+  assertEquals(h.deads, ["c5"]);
+  assertEquals(h.today.winner, "lovers");
+  // Not decided by the execution: the night happens.
+  const n = play([...roles, "villager"], [], [
+    [2, "vote", 3],
+    [4, "vote", 3],
+    [1, "bite", 5],
+  ]);
+  assertEquals(n.deads.sort(), ["c3", "c5"]);
+});
+
+Deno.test("once the game is over, every log is open to everyone", () => {
+  const g = play(["wolf", "seer", "villager", "villager"], [[2, "divine", 1]], [
+    [2, "vote", 1],
+    [3, "vote", 1],
+  ]);
+  assertEquals(g.today.winner, "villagers");
+  assertEquals(find(g.seen(3), "divine", "wolf")?.actor, "c2");
+});
+
 Deno.test("the dead learn nothing", () => {
   // c1 wolf, c2 seer, c3 medium, c4 villager, c5 villager, c6 villager
   const roles: RoleType[] = [

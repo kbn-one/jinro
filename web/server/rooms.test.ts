@@ -137,6 +137,10 @@ Deno.test("a whole game over the API, each player seeing only their own", async 
   const divine = seerAfter.you.logs.find((l) => l.actionType === "divine");
   assertEquals(divine?.target?.name, players[wolf].name);
   assertEquals(divine?.result, "wolf");
+  // During the game nobody is told a team; a lone wolf has an empty pack.
+  assertEquals(seerAfter.you.team, undefined);
+  assertEquals((await view(wolf)).you.pack, []);
+  assertEquals(seerAfter.you.pack, undefined);
   // The wolf does not see the seer's result.
   assert(!(await view(wolf)).you.logs.some((l) => l.actionType === "divine"));
 
@@ -157,6 +161,18 @@ Deno.test("a whole game over the API, each player seeing only their own", async 
     .body as OwnerView;
   assertEquals(ended.phase, "over");
   assertEquals(ended.winner, "villagers");
+  // The vote was public: the room shows who voted for whom.
+  assertEquals(
+    ended.votes?.map((v) => [v.day, v.voter.name, v.target.name]).sort(),
+    players.map((
+      p,
+      i,
+    ) => [1, p.name, (i === wolf ? players[seer] : players[wolf]).name]).sort(),
+  );
+  // Once it is over, every log is open to everyone, and teams are shown.
+  const wolfAfter = await view(wolf);
+  assert(wolfAfter.you.logs.some((l) => l.actionType === "divine"));
+  assertEquals(wolfAfter.you.team, "wolves");
   // Once it is over, everyone's role is public.
   assertEquals(ended.players[wolf].role, "wolf");
   assertEquals(ended.players[wolf].alive, false);

@@ -398,24 +398,84 @@ def isLiveAction (v : Village) (a : Action) : Bool :=
 def liveActions (v : Village) (submitted : Array Action) : Array Action :=
   submitted.filter (isLiveAction v)
 
-/-- Resolve one full cycle and append it to the village. In order: the proposals; the vote and
-    the execution (with whoever dies along); then the night, for those still there — divining,
-    guarding, the bite — and the deaths that follow from it. -/
-def processDay (v : Village) (submitted : Array Action) : Village × DayResult :=
-  let actions := liveActions v submitted
+/-! ## Victory -/
+
+/-- `c` and its partner are both alive. -/
+def inLivingCouple (v : Village) (c : Cid) : Bool :=
+  isAlive v c &&
+    match partnerOf v #[] c with
+    | some p => isAlive v p && partnerOf v #[] p == some c
+    | none => false
+
+def coupleAlive (v : Village) : Bool :=
+  (creatureIds v).any (inLivingCouple v)
+
+def hamsterAlive (v : Village) : Bool :=
+  (creatureIds v).any fun c => v.roles[c]? == some .hamster && isAlive v c
+
+/-- Living wolves and living humans. The count is by species, not by team: wolves are the `wolf`
+    role only; everyone else but the hamster is a human (madman, lover and bitch included); the
+    hamster is on neither side.
+
+    A wolf in a living couple has left the pack: while any other wolf is alive it is on neither
+    side. Once it is the only kind of wolf left, it counts as a wolf again. -/
+def headCount (v : Village) : Nat × Nat :=
+  let alive := aliveIds v
+  let wolves := alive.filter (isWolf v)
+  let pack := wolves.filter (!inLivingCouple v ·)
+  let humans := alive.filter fun c =>
+    match v.roles[c]? with
+    | some RoleType.wolf | some RoleType.hamster | none => false
+    | some _ => true
+  (if pack.isEmpty then wolves.size else pack.size, humans.size)
+
+/-- The game ends when no wolf is left, or when the wolves (`headCount`) are as many as the
+    humans. -/
+def gameOver (v : Village) : Bool :=
+  let (wolves, humans) := headCount v
+  wolves == 0 || wolves ≥ humans
+
+/-- Who wins once the game is over: a living couple first, then a living hamster, then the
+    village if no wolf is left, the wolves otherwise. -/
+def winner (v : Village) : Option Team :=
+  if !gameOver v then none
+  else if coupleAlive v then some .lovers
+  else if hamsterAlive v then some .hamsters
+  else if (headCount v).1 == 0 then some .villagers
+  else some .wolves
+
+/-- The team a creature plays for: whoever has a partner is with the lovers, whatever the role. -/
+def teamIn (v : Village) (c : Cid) (r : RoleType) : Team :=
+  if (partnerOf v #[] c).isSome then .lovers else teamOf r
+
+/-- One day's outcome for the living's `actions`. In order: the proposals; the vote and the
+    execution (with whoever dies along); then, unless that decided the game (`gameOver`), the
+    night, for those still there — divining, guarding, the bite — and the deaths that follow
+    from it. The game is judged twice a day: after the execution and after the night. -/
+def resolveDay (v : Village) (actions : Array Action) : DayResult :=
   let st := actions.foldl (resolveLove v) {}
   let voted := computeVoteDeath actions v.roles.size
+  let tied := tiedVote actions v.roles.size
   let gone := match voted with
     | some t => notifyExecution v (resolveDeathChain v (st.addDeath t .vote)) t
     | none => st
-  let night := actions.filter fun a =>
-    match a.actor with
-    | some c => !gone.isDying c
-    | none => true
-  let st := resolveBite v night gone (night.foldl (resolveNight v) gone)
-  let st := publishDeaths (resolveDeathChain v st)
-  ({ v with days := v.days.push ⟨actions, st.logs⟩ },
-    ⟨voted, tiedVote actions v.roles.size, tiedBite v night, st.deaths, st.logs⟩)
+  let dusk := publishDeaths gone
+  if gameOver { v with days := v.days.push ⟨actions, dusk.logs⟩ } then
+    ⟨voted, tied, #[], dusk.deaths, dusk.logs⟩
+  else
+    let night := actions.filter fun a =>
+      match a.actor with
+      | some c => !gone.isDying c
+      | none => true
+    let st := resolveBite v night gone (night.foldl (resolveNight v) gone)
+    let st := publishDeaths (resolveDeathChain v st)
+    ⟨voted, tied, tiedBite v night, st.deaths, st.logs⟩
+
+/-- Resolve one full cycle (`resolveDay`) and append it to the village. -/
+def processDay (v : Village) (submitted : Array Action) : Village × DayResult :=
+  let actions := liveActions v submitted
+  let r := resolveDay v actions
+  ({ v with days := v.days.push ⟨actions, r.logs⟩ }, r)
 
 /-! ## Validation -/
 
@@ -477,63 +537,14 @@ def processDayChecked (v : Village) (submitted : Array Action) :
   | some e => .error e
   | none => .ok (processDay v submitted)
 
-/-! ## Victory -/
-
-/-- `c` and its partner are both alive. -/
-def inLivingCouple (v : Village) (c : Cid) : Bool :=
-  isAlive v c &&
-    match partnerOf v #[] c with
-    | some p => isAlive v p && partnerOf v #[] p == some c
-    | none => false
-
-def coupleAlive (v : Village) : Bool :=
-  (creatureIds v).any (inLivingCouple v)
-
-def hamsterAlive (v : Village) : Bool :=
-  (creatureIds v).any fun c => v.roles[c]? == some .hamster && isAlive v c
-
-/-- Living wolves and living humans. The count is by species, not by team: wolves are the `wolf`
-    role only; everyone else but the hamster is a human (madman, lover and bitch included); the
-    hamster is on neither side.
-
-    A wolf in a living couple has left the pack: while any other wolf is alive it is on neither
-    side. Once it is the only kind of wolf left, it counts as a wolf again. -/
-def headCount (v : Village) : Nat × Nat :=
-  let alive := aliveIds v
-  let wolves := alive.filter (isWolf v)
-  let pack := wolves.filter (!inLivingCouple v ·)
-  let humans := alive.filter fun c =>
-    match v.roles[c]? with
-    | some RoleType.wolf | some RoleType.hamster | none => false
-    | some _ => true
-  (if pack.isEmpty then wolves.size else pack.size, humans.size)
-
-/-- The game ends when no wolf is left, or when the wolves (`headCount`) are as many as the
-    humans. -/
-def gameOver (v : Village) : Bool :=
-  let (wolves, humans) := headCount v
-  wolves == 0 || wolves ≥ humans
-
-/-- Who wins once the game is over: a living couple first, then a living hamster, then the
-    village if no wolf is left, the wolves otherwise. -/
-def winner (v : Village) : Option Team :=
-  if !gameOver v then none
-  else if coupleAlive v then some .lovers
-  else if hamsterAlive v then some .hamsters
-  else if (headCount v).1 == 0 then some .villagers
-  else some .wolves
-
-/-- The team a creature plays for: whoever has a partner is with the lovers, whatever the role. -/
-def teamIn (v : Village) (c : Cid) (r : RoleType) : Team :=
-  if (partnerOf v #[] c).isSome then .lovers else teamOf r
-
 /-! ## Views -/
 
+/-- Once the game is over, every log is open to everyone. -/
 def canSee (l : Log) (viewer : Cid) (gameOver : Bool) : Bool :=
   match l.receivers with
   | .all => true
   | .afterall => gameOver
-  | .only rs => rs.contains viewer
+  | .only rs => gameOver || rs.contains viewer
 
 def isPrivate (l : Log) : Bool :=
   match l.receivers with

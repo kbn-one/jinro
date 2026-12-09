@@ -119,9 +119,10 @@ export const PlayMe = clientEntry(
         );
       }
       const { room: r, you } = view;
-      const days = [...new Set(you.logs.map((l) => l.day))].sort((a, b) =>
-        b - a
-      );
+      const votes = r.votes ?? [];
+      const days = [
+        ...new Set([...you.logs, ...votes].map((l) => l.day)),
+      ].sort((a, b) => b - a);
       return (
         <div mix={rootStyle}>
           <section mix={panelStyle}>
@@ -137,14 +138,18 @@ export const PlayMe = clientEntry(
               ? (
                 <>
                   <p>
-                    あなたは{" "}
-                    <strong>{ROLE_LABEL[you.role]}
-                    </strong>（{TEAM_LABEL[you.team!]}陣営）
+                    あなたは <strong>{ROLE_LABEL[you.role]}</strong>
+                    {you.team && <>（{TEAM_LABEL[you.team]}陣営）</>}
                     {you.alive
                       ? "。生きています。"
                       : `。死亡しました（${CAUSE_LABEL[you.causeOfDeath!]}）。`}
                   </p>
                   <p mix={mutedStyle}>{ROLE_HELP[you.role]}</p>
+                  {you.pack && you.pack.length > 0 && (
+                    <p>
+                      仲間の人狼: {you.pack.map((p) => p.name).join("、")}
+                    </p>
+                  )}
                 </>
               )
               : (
@@ -237,6 +242,13 @@ export const PlayMe = clientEntry(
                     {you.logs.filter((l) => l.day === d).map((l) => (
                       <li>{describeLog(l)}</li>
                     ))}
+                    {votes.some((v) => v.day === d) && (
+                      <li>
+                        投票: {votes.filter((v) => v.day === d).map((v) =>
+                          `${v.voter.name} → ${v.target.name}`
+                        ).join("、")}
+                      </li>
+                    )}
                   </ul>
                 </div>
               ))}

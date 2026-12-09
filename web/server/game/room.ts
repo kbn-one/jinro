@@ -346,6 +346,20 @@ export function roomView(room: Room): RoomView {
   };
   if (game) view.dayNumber = game.today.dayNumber;
   if (game?.today.winner) view.winner = game.today.winner;
+  if (game && room.rule.vote.tag === "public") {
+    const who = (creature: string | undefined): Target | undefined => {
+      const q = creature && room.players[indexOfCreature(creature)];
+      return q ? { playId: q.playId, name: q.name } : undefined;
+    };
+    view.votes = game.village.days.flatMap((d) =>
+      d.actions.flatMap((a) => {
+        const voter = who(a.actor), target = who(a.target);
+        return a.actionType === "vote" && voter && target
+          ? [{ day: d.dayNumber, voter, target }]
+          : [];
+      })
+    );
+  }
   return view;
 }
 
@@ -373,7 +387,12 @@ export function playerView(room: Room, playId: string): PlayerView {
   if (game) {
     const s = game.today.creatureStatuses[i];
     you.role = s.roleType;
-    you.team = s.team;
+    if (game.today.winner) you.team = s.team;
+    if (s.roleType === "wolf") {
+      you.pack = game.today.creatureStatuses.flatMap((o, j) =>
+        j !== i && o.roleType === "wolf" ? [target(o.id)!] : []
+      );
+    }
     you.alive = !s.causeOfDeath;
     if (s.causeOfDeath) you.causeOfDeath = s.causeOfDeath;
     if (!game.today.winner) {
