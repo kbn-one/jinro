@@ -1,9 +1,43 @@
 # Jinro Core Specification
 
+エンジン (`lean-engine/Jinro/Engine.lean`) が実装しているルール。性質の一部は
+`lean-engine/Jinro/Proofs.lean` で証明し、場面ごとの例は `web/server/engine_scenarios.test.ts` と
+`web/server/engine_rules.test.ts` にある。
+
 ## 用語
 - **エンジン**: Lean で書いたルール本体 (`lean-engine/`)。内部状態を持たない純粋関数 (`create_village` / `process_day`)。村 (`Village`) と 1 日分の行動を受け取り、次の村と結果を返すだけ
 - **ゲームマスター**: 各プレイヤーからの入出力を受け持ち、エンジンを駆動する側。行動を集め、エンジンを呼び、結果を各プレイヤーに見てよい分だけ届け、村を保存する。同数の解決など、エンジンが決めないことを決める
   - 例: `/play` の部屋 (`web/server/game/`)、`/wasm` のデモ
+
+## Day Number Convention
+```
+day 0 = setup (create_village直後、seer の divine のみ可能)
+day N (N>=1) = 求婚 (day 1 のみ) → 投票と処刑 → 夜のアクション
+```
+
+`process_day` 1 回が 1 日分。提出されたアクションは次の順で解決する。
+
+1. 求婚 (love / fake_love)。その日に成立した恋人は、その日の死にも連動する
+2. 投票と処刑。処刑された人と、その後追いで死ぬ人はここで死ぬ
+3. 夜。2 で死んだ人のアクションは無効。残った人の divine / guard / bite を同時に解決する
+4. 夜の死 (襲撃、呪殺) と、その後追い
+
+## バリデーション
+`process_day` は処理の前に全アクションを検査し、1 つでも不正ならエラーを返して何も処理しない
+(`invalid action: ...`)。
+
+- 生存者のアクションは、その日の `availableActions` にある種類と対象の組でなければならない
+  (役職、日付、対象の生死、自分自身を対象にしない、など)
+- 対象は必須
+- 同じ人が同じ種類のアクションを 2 回出してはならない (`prevote` は回ごとに何度でもよい)
+- `prevote` は `vote` と同じ条件で検査する
+- システム票 (actor の無い `vote` / `bite`) は 1日目以降のみ。対象は生存者で、`bite` なら人狼以外。何票でも足せる
+
+### 死者
+- 死者は投票も、役職のアクション (divine / guard / bite / love / fake_love) もできない
+- 死者が提出したアクションは検査の前に無視され、その日の記録 (`Day.actions`) にも残らない
+- **死者は情報を得られない**: 死んだ日に自分宛てだった結果 (占い結果、霊媒結果、襲撃結果、求婚の通知)
+  は、ゲーム終了まで本人に見えない。全員宛ての公開ログ (誰が死んだか) は見える
 
 ## vote
 1日目 以降、全員が自分以外の生存者1人を選ぶ
@@ -15,48 +49,59 @@
 - システム票: actor の無い `vote`。ゲームマスターが同数を割るために足す 1 票で、`Day.actions` に残る
   - actor の無いアクションで受け付けるのは `vote` と `bite` だけ (他は無視され、記録にも残らない)
 - `prevote`: 決選前の回の票。集計には入らず、`Day.actions` に記録されるだけ
-
-## 死者
-- 死者は投票も、役職のアクション (divine / guard / bite / love / fake_love) もできない
-- 死者が提出したアクションは無視され、その日の記録 (`Day.actions`) にも残らない
+- 公開される死因は、処刑なら vote、それ以外 (襲撃、呪殺、後追い) は区別なく unknown。
+  本当の死因はゲーム終了後に公開される
 
 ## Role-Specific Rules
 
 ### seer
 - divine
   - 0日目以降毎日。自分以外の生存者から1人を選ぶ
-  - 結果は対象の役職名 (wolf / villager / hamster など)
+  - 結果は wolf or non_wolf。wolf になるのは役職 wolf だけで、狂人は non_wolf
+  - 対象がその日に処刑されていても、通常どおり結果を返す
+  - 0日目の占いを「人間からランダムに1人」にするのはゲームマスター側のオプション (下記)
 
 ### medium
 - medium
   - 1日目以降、投票で処刑者が出た時に自動で通知
   - medium アクションを手動提出する必要はない
-  - 結果は wolf or not_wolf
+  - 結果は wolf or non_wolf (占いと同じ判定)
 
 ### bodyguard
 - guard
-  - Day N (N>=1): can guard (protect one target from bite)
+  - Day N (N>=1): 自分以外の生存者1人を襲撃から守る
+  - ボディーガードが複数いれば、全員の護衛が有効
+  - 連続で同じ人を護衛できるかはエンジンでは問わない。ゲームマスター側のオプション (下記)
 
 ### wolf
-- Day N (N>=1): can bite (only at night, N>=1)
-  - 群れで 1 晩に 1 人だけ襲う: 生存している wolf の bite のうち最多の対象 (同数なら誰も襲わない)
-  - 結果のログは生存している wolf 全員に届く
+- bite
+  - Day N (N>=1): 人狼以外の生存者1人を選ぶ (狂人も選べる)
+  - 群れで 1 晩に 1 人だけ襲う: その夜に残っている wolf の bite のうち最多の対象 (同数なら誰も襲わない)
+  - 処刑された狼の bite は数えない
   - 同数ならエンジンは解決しない。`process_day` の結果の `biteTied` に候補が入り、ゲームマスターは actor の無い `bite` (システム票) を足して呼び直せる
+  - 結果のログは、その夜に残っている wolf 全員に届く: dead か failed
+  - failed になるのは、対象が護衛されていた、対象がハムスターだった、対象がその日すでに
+    処刑 (または後追い) で死んでいた、のいずれか。人狼には理由は知らされない
+
+### madman
+- 人狼陣営の人間。アクションなし
+- 占いでも霊媒でも non_wolf。勝敗の人数では人間として数える
 
 ### lover
 - love
-  - Day 1: must choose partner (love action)
+  - Day 1: 自分以外の生存者1人に求婚する。ログは本人と相手の2人に届き、2人は恋人になる
 - suicide
   - lover が死ねば loved が、loved が死ねば lover が、その日のうちに死ぬ (双方向)
 
 ### bitch
 lover と同じだが、 fake_love アクションが追加
 - fake_love
-  - Day 1: must choose partner (love action)
+  - Day 1: 自分以外の生存者1人を選ぶ
   - 相手には love と同じ通知が行くが実際には lovers にならない
+  - エンジンの出力 (ゲームマスターが見るもの) では、受信者が相手だけなので本物と区別できる
 
 ### hamster
-- bite されても死なない (after all log のみ)
+- bite されても死なない (人狼には failed。理由は after all log のみ)
 - divine target にされると死ぬ
 
 ## Victory Rules
@@ -81,15 +126,9 @@ lover と同じだが、 fake_love アクションが追加
 ### 陣営の表示
 - 相方がいる者は、役職にかかわらず恋人陣営 (`team: lovers`)
 
----
+## ゲームマスター側のオプション
+エンジンの外、部屋 (`web/server/game/room.ts`) が持つ。部屋を作るときに `options` で指定する。
 
-## Day Number Convention
-```
-day 0 = setup (create_village直後、seer の divine は可能)
-day 1 = vote + night actions
-day N (N>=1) = vote + night actions
-```
-
-Each `process_day` call represents one full cycle (night + day voting).
-
-
+- `firstDivine`: `free` (既定。占師が選ぶ) / `random` (0日目は部屋が占師ごとに、人狼でも
+  ハムスターでもない1人をランダムに選んで占う。占師は選べない)
+- `consecutiveGuard`: `true` (既定) / `false` (前の晩に護衛した相手は選べない)

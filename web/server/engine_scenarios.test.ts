@@ -3,7 +3,7 @@
  * one rule per test. Needs `deno task wasm` first.
  */
 
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertThrows } from "@std/assert";
 
 import {
   type Action,
@@ -23,12 +23,16 @@ const engine = engineFrom(
   ),
 );
 
-/** A village of `roles`; creature `i` is `ids[i]`. */
+/**
+ * A village of `roles` on day 1, the first day with a vote, a bite and proposals (day 0 has gone
+ * by with nothing done); creature `i` is `ids[i]`.
+ */
 function start(...roles: RoleType[]) {
-  const [village, today] = engine.createVillage(
+  const [created] = engine.createVillage(
     roles.map((roleType) => ({ roleType, opts: [] })),
     { vote: { tag: "public" } },
   );
+  const [, village, today] = engine.processDay(created, []);
   return { village, today, ids: village.creatures.map((c) => c.id) };
 }
 
@@ -93,7 +97,7 @@ Deno.test("wolves that cannot agree bite nobody", () => {
   assertEquals(result.deads, []);
 });
 
-Deno.test("a bite by someone who is not a wolf does not count", () => {
+Deno.test("a bite by someone who is not a wolf is refused", () => {
   const { village, ids } = start(
     "wolf",
     "madman",
@@ -101,8 +105,11 @@ Deno.test("a bite by someone who is not a wolf does not count", () => {
     "villager",
     "villager",
   );
-  const { result } = play(village, ids, [0, "bite", 2], [1, "bite", 3]);
-  assertEquals(result.deads, [ids[2]]);
+  assertThrows(
+    () => play(village, ids, [0, "bite", 2], [1, "bite", 3]),
+    Error,
+    "invalid action: bite by c2 on c4: the actor cannot do that today",
+  );
 });
 
 Deno.test("the guard stops the pack's bite", () => {
@@ -445,7 +452,7 @@ Deno.test("a system vote breaks the tie, and stays in the day's record", () => {
   const [result, next] = engine.processDay(village, [...votes, system]);
   assertEquals(result.voted, ids[4]);
   assertEquals(result.tied, undefined);
-  assertEquals(next.days[0].actions, [...votes, system]);
+  assertEquals(next.days.at(-1)!.actions, [...votes, system]);
 });
 
 Deno.test("the system can only vote and bite", () => {
@@ -456,7 +463,7 @@ Deno.test("the system can only vote and bite", () => {
   ]);
   assertEquals(result.deads, []);
   assertEquals(result.logs, []);
-  assertEquals(next.days[0].actions, []);
+  assertEquals(next.days.at(-1)!.actions, []);
 });
 
 Deno.test("a tied bite bites nobody and names the tied candidates", () => {
@@ -488,7 +495,7 @@ Deno.test("a system bite breaks the wolves' tie, and stays in the day's record",
   const [result, next] = engine.processDay(village, [...bites, system]);
   assertEquals(result.deads, [ids[3]]);
   assertEquals(result.biteTied, undefined);
-  assertEquals(next.days[0].actions, [...bites, system]);
+  assertEquals(next.days.at(-1)!.actions, [...bites, system]);
   // The pack's log names the wolf that chose the target, not the system.
   const log = result.logs.find((l) => l.actionType === "bite")!;
   assertEquals(log.actor, ids[1]);
@@ -518,7 +525,7 @@ Deno.test("votes of an earlier round are recorded but not counted", () => {
   );
   assertEquals(result.voted, ids[4]);
   assertEquals(
-    next.days[0].actions.filter((a) => a.actionType === "prevote").length,
+    next.days.at(-1)!.actions.filter((a) => a.actionType === "prevote").length,
     4,
   );
   // On their own they execute nobody.

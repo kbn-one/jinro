@@ -10,6 +10,7 @@ TypeScript types.
 ```text
 {"op":"createVillage","roles":[...],"rule":{...}}  -> {"ok":{"village":..,"today":..}}
 {"op":"processDay","village":{...},"actions":[...]} -> {"ok":{"result":..,"village":..,"today":..}}
+  an action the actor may not take today (see `availableActions`) -> {"error":"invalid action: .."}
 anything that fails                                 -> {"error":"..."}
 ```
 
@@ -55,11 +56,12 @@ def actionOf : String → M ActionType
 
 def resultStr : LogResult → String
   | .dead => "dead" | .guarded => "guarded" | .partnered => "partnered" | .wolf => "wolf"
-  | .nonWolf => "non-wolf" | .survived => "survived"
+  | .nonWolf => "non-wolf" | .survived => "survived" | .failed => "failed"
 
 def resultOf : String → M LogResult
   | "dead" => pure .dead | "guarded" => pure .guarded | "partnered" => pure .partnered
   | "wolf" => pure .wolf | "non-wolf" => pure .nonWolf | "survived" => pure .survived
+  | "failed" => pure .failed
   | s => throw s!"bad request: unknown log result: {s}"
 
 def codStr : CauseOfDeath → String
@@ -183,6 +185,12 @@ def logOut (ids : Ids) (day index : Nat) (l : Log) : Json :=
     ("actionType", (actionStr l.actionType : Json)), ("actor", l.actor.map (idOut ids)),
     ("target", l.target.map (idOut ids)), ("logResult", l.result.map (tagged ∘ resultStr))]
 
+def errorStr : ActionError → String
+  | .notAvailable => "the actor cannot do that today"
+  | .noTarget => "it needs a target"
+  | .badTarget => "that is not one of its targets"
+  | .duplicate => "it is given twice"
+
 def creatureOut (c : Creature) : Json :=
   Json.mkObj [("id", c.id), ("role", Json.mkObj [("roleType", roleStr c.roleType), ("opts", c.opts)])]
 
@@ -227,7 +235,12 @@ def processDay (req : Json) : M Json := do
   let src ← villageIn (← field req "village")
   let ids : Ids := ⟨src.creatures.map (·.id)⟩
   let actions ← (← arr (← field req "actions")).mapM (actionIn ids)
-  let (nv, r) := Jinro.processDay src.village actions
+  let (nv, r) ← match Jinro.processDayChecked src.village actions with
+    | .ok x => pure x
+    | .error (a, e) =>
+      throw s!"invalid action: {actionStr a.actionType} by {
+        match a.actor with | some c => ids.id c | none => "the system"}{
+        match a.target with | some t => s!" on {ids.id t}" | none => ""}: {errorStr e}"
   let day := nv.days.size - 1
   let result := obj [("voted", r.voted.map (idOut ids)),
     ("tied", if r.tied.isEmpty then none else some (Json.arr (r.tied.map (idOut ids)))),

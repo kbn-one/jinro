@@ -11,6 +11,7 @@
 
 import type {
   Action,
+  AvailableAction,
   DayResult,
   Engine,
   Log,
@@ -24,6 +25,7 @@ import type {
   Phase,
   PlayerView,
   PublicPlayer,
+  RoomOptions,
   RoomView,
   SubmittedAction,
   Target,
@@ -64,6 +66,8 @@ export interface Room {
   keyHash: string;
   createdAt: string;
   rule: Rule;
+  /** Absent in rooms stored before there were options: see {@link optionsOf}. */
+  options?: RoomOptions;
   roles: RoleType[];
   /** In join order; player `i` is creature `c{i + 1}`. */
   players: StoredPlayer[];
@@ -80,6 +84,14 @@ export class GameError extends Error {
   }
 }
 
+const DEFAULT_OPTIONS: RoomOptions = {
+  firstDivine: "free",
+  consecutiveGuard: true,
+};
+
+export const optionsOf = (room: Room): RoomOptions =>
+  room.options ?? DEFAULT_OPTIONS;
+
 const creatureOf = (i: number) => `c${i + 1}`;
 const indexOfCreature = (id: string) => Number(id.slice(1)) - 1;
 
@@ -89,7 +101,13 @@ export function phaseOf(room: Room): Phase {
 }
 
 export function newRoom(
-  init: { roomId: string; keyHash: string; roles: unknown; rule?: unknown },
+  init: {
+    roomId: string;
+    keyHash: string;
+    roles: unknown;
+    rule?: unknown;
+    options?: unknown;
+  },
 ): Room {
   const roles = init.roles;
   if (
@@ -106,11 +124,22 @@ export function newRoom(
   if (rule?.vote?.tag !== "public" && rule?.vote?.tag !== "private") {
     throw new GameError(400, 'rule.vote.tag must be "public" or "private"');
   }
+  const o = (init.options ?? {}) as Partial<RoomOptions>;
+  const firstDivine = o.firstDivine ?? DEFAULT_OPTIONS.firstDivine;
+  const consecutiveGuard = o.consecutiveGuard ??
+    DEFAULT_OPTIONS.consecutiveGuard;
+  if (firstDivine !== "free" && firstDivine !== "random") {
+    throw new GameError(400, 'options.firstDivine must be "free" or "random"');
+  }
+  if (typeof consecutiveGuard !== "boolean") {
+    throw new GameError(400, "options.consecutiveGuard must be a boolean");
+  }
   return {
     roomId: init.roomId,
     keyHash: init.keyHash,
     createdAt: new Date().toISOString(),
     rule: { vote: { tag: rule.vote.tag } },
+    options: { firstDivine, consecutiveGuard },
     roles: roles as RoleType[],
     players: [],
     game: null,
@@ -184,6 +213,25 @@ export function go(
       });
     }
   });
+  if (randomFirstDivine(room)) {
+    // The room divines for every seer: a random human, never a wolf or a hamster.
+    const roleOf = new Map(
+      room.game.village.creatures.map((c) => [c.id, c.role.roleType]),
+    );
+    for (const s of room.game.today.creatureStatuses) {
+      const humans = (s.availableActions.find((c) => c.actionType === "divine")
+        ?.targets ?? []).filter((t) =>
+          roleOf.get(t) !== "wolf" && roleOf.get(t) !== "hamster"
+        );
+      if (humans.length) {
+        actions.push({
+          actor: s.id,
+          actionType: "divine",
+          target: shuffle(humans)[0],
+        });
+      }
+    }
+  }
   const [result, village, today] = engine.processDay(
     room.game.village,
     actions,
@@ -194,6 +242,33 @@ export function go(
     pending: {},
     rev: room.rev + 1,
   };
+}
+
+/** Day 0 of a room whose first divination is the room's to make. */
+const randomFirstDivine = (room: Room): boolean =>
+  optionsOf(room).firstDivine === "random" && room.game?.today.dayNumber === 0;
+
+/**
+ * What player `i` may do today: the engine's `availableActions`, narrowed by the room's options
+ * (no divination to choose on a random first night; no guarding the same person twice running
+ * where that is off).
+ */
+function choicesOf(room: Room, i: number): AvailableAction[] {
+  const game = room.game!;
+  const me = creatureOf(i);
+  const choices = game.today.creatureStatuses[i].availableActions;
+  const lastGuard = optionsOf(room).consecutiveGuard
+    ? undefined
+    : game.village.days.at(-1)?.actions.find((a) =>
+      a.actor === me && a.actionType === "guard"
+    )?.target;
+  return choices
+    .filter((c) => !(c.actionType === "divine" && randomFirstDivine(room)))
+    .map((c) =>
+      c.actionType === "guard" && lastGuard
+        ? { ...c, targets: c.targets.filter((t) => t !== lastGuard) }
+        : c
+    );
 }
 
 function creatureOfPlay(room: Room, playId: string): string {
@@ -212,18 +287,16 @@ export function submit(room: Room, playId: string, actions: unknown): Room {
   if (!Array.isArray(actions)) {
     throw new GameError(400, "actions must be an array");
   }
-  const status = room.game!.today.creatureStatuses[i];
+  const choices = choicesOf(room, i);
   const seen = new Set<string>();
   const clean: SubmittedAction[] = actions.map((a) => {
     const actionType = a?.actionType, target = a?.target;
-    const choice = status.availableActions.find((c) =>
-      c.actionType === actionType
-    );
+    const choice = choices.find((c) => c.actionType === actionType);
     if (!choice) {
       throw new GameError(
         400,
         `you cannot ${actionType} today; you can: ${
-          status.availableActions.map((c) => c.actionType).join(", ") ||
+          choices.map((c) => c.actionType).join(", ") ||
           "nothing"
         }`,
       );
@@ -266,6 +339,7 @@ export function roomView(room: Room): RoomView {
     roomId: room.roomId,
     phase: phaseOf(room),
     rule: room.rule,
+    options: optionsOf(room),
     roles: room.roles,
     players,
     rev: room.rev,
@@ -303,7 +377,7 @@ export function playerView(room: Room, playId: string): PlayerView {
     you.alive = !s.causeOfDeath;
     if (s.causeOfDeath) you.causeOfDeath = s.causeOfDeath;
     if (!game.today.winner) {
-      you.choices = s.availableActions.map((c) => ({
+      you.choices = choicesOf(room, i).map((c) => ({
         actionType: c.actionType,
         targets: c.targets.map((t) => target(t)!),
       }));

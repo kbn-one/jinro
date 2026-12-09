@@ -22,11 +22,24 @@ import type {
 /** `lobby` until the owner's first `go`, `playing` until the engine names a winner, then `over`. */
 export type Phase = "lobby" | "playing" | "over";
 
+/** House rules the room (the game master) applies on top of the engine's. */
+export interface RoomOptions {
+  /**
+   * Day 0's divination. `free`: the seer chooses. `random`: the room divines for each seer a
+   * random human (neither a wolf nor a hamster), and the seer has nothing to choose that night.
+   */
+  firstDivine: "free" | "random";
+  /** Whether a bodyguard may guard the same person two nights running. */
+  consecutiveGuard: boolean;
+}
+
 /** `POST /api/rooms` */
 export interface CreateRoomRequest {
   /** The roles to deal, one per player; the room starts when this many have joined. */
   roles: RoleType[];
   rule?: Rule;
+  /** Defaults: `{ firstDivine: "free", consecutiveGuard: true }`. */
+  options?: Partial<RoomOptions>;
 }
 export interface CreateRoomResponse {
   roomId: string;
@@ -60,6 +73,7 @@ export interface RoomView {
   roomId: string;
   phase: Phase;
   rule: Rule;
+  options: RoomOptions;
   /** The roles in the game (who has which is secret). */
   roles: RoleType[];
   players: PublicPlayer[];

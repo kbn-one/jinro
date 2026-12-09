@@ -3,8 +3,9 @@
 
 Written as ordinary Lean (arrays, folds, `filter`, `findSome?`): this is the code that runs (our
 WasmGC backend, `WasmGC/Emit.lean`, compiles it to wasm) and the code the theorems in `Jinro.Proofs` are about. It started as a port
-of an earlier Rust implementation and matched it response for response on 40 random games; that
-record lives on as `web/server/engine_games.fixture.json`.
+of an earlier Rust implementation and matched it response for response on 40 random games. The
+rules have since moved on (`docs/CORE_SPEC.md` says what they are now);
+`web/server/engine_games.fixture.json` records the current answers on such games.
 
 Creatures are indices into `Village.roles`. The engine is stateless: a `Village` is the whole
 history (roles + days), and everything else is derived from it.
@@ -35,6 +36,8 @@ inductive CauseOfDeath where
 
 inductive LogResult where
   | dead | guarded | partnered | wolf | nonWolf | survived
+  /-- A bite that killed nobody; the wolves are not told why. -/
+  | failed
   deriving BEq, DecidableEq, Repr, Inhabited
 
 inductive Receivers where
@@ -121,11 +124,10 @@ def teamOf : RoleType → Team
   -- The hamster has no base team: it is left out of the head count and wins on its own.
   | _ => .villagers
 
-/-- Used by divine and medium: any wolves-team role, madman included. -/
-def isWolfRole (v : Village) (id : Cid) : Bool :=
-  match v.roles[id]? with
-  | some r => teamOf r == .wolves
-  | none => false
+/-- A real wolf. The madman is on the wolves' team but is a human: the seer and the medium see
+    "not a wolf", the wolves can bite them, and they count as a human when the game is decided. -/
+def isWolf (v : Village) (c : Cid) : Bool :=
+  v.roles[c]? == some .wolf
 
 def isHamster (v : Village) (id : Cid) : Bool :=
   v.roles[id]? == some .hamster
@@ -175,7 +177,7 @@ def aliveIdsExcept (v : Village) (except : Cid) : Array Cid :=
   (creatureIds v).filter fun c => c != except && isAlive v c
 
 def aliveNonWolfIds (v : Village) : Array Cid :=
-  (creatureIds v).filter fun c => isAlive v c && !isWolfRole v c
+  (creatureIds v).filter fun c => isAlive v c && !isWolf v c
 
 /-! ## Lovers -/
 
@@ -211,7 +213,7 @@ def availableActions (v : Village) (id : Cid) (day : Nat) : Array AvailableActio
     let out := pushIf #[] .vote (aliveIdsExcept v id)
     match r with
     | .seer => pushIf out .divine (aliveIdsExcept v id)
-    | .bodyguard => pushIf out .guard (aliveIds v)
+    | .bodyguard => pushIf out .guard (aliveIdsExcept v id)
     | .wolf => pushIf out .bite (aliveNonWolfIds v)
     | .lover => pushIf out .love (aliveIdsExcept v id)
     | .bitch => pushIf (pushIf out .love (aliveIdsExcept v id)) .fakeLove (aliveIdsExcept v id)
@@ -240,25 +242,39 @@ def loveLog (actor target : Cid) (real : Bool) : Log :=
   ⟨.only (if real then #[actor, target] else #[target]), .love, some actor, some target,
     some .partnered⟩
 
-def firstGuardTarget (actions : Array Action) : Option Cid :=
-  (actions.find? (·.actionType == .guard)).bind (·.target)
-
-/-- Effect of one action other than a bite (`resolveBite`), according to the actor's role. -/
-def resolveAction (v : Village) (st : DayState) (a : Action) : DayState :=
+/-- A proposal, real or fake. Resolved before anything else, so that today's couples already
+    share today's deaths. -/
+def resolveLove (v : Village) (st : DayState) (a : Action) : DayState :=
   match a.actor with
   | none => st
   | some actor =>
-  match v.roles[actor]? with
-  | none => st
-  | some role =>
-    match a.actionType, role, a.target with
-    | .divine, .seer, some t =>
-      let st := st.addLog (privateLog actor .divine (some t) (if isWolfRole v t then .wolf else .nonWolf))
-      if isHamster v t then st.addDeath t .hamsterCurse else st
-    | .guard, .bodyguard, _ => st.addLog (privateLog actor .guard a.target .guarded)
-    | .love, .lover, some t | .love, .bitch, some t => st.addLog (loveLog actor t true)
-    | .fakeLove, .bitch, some t => st.addLog (loveLog actor t false)
+    match a.actionType, v.roles[actor]?, a.target with
+    | .love, some .lover, some t | .love, some .bitch, some t => st.addLog (loveLog actor t true)
+    | .fakeLove, some .bitch, some t => st.addLog (loveLog actor t false)
     | _, _, _ => st
+
+/-- What the seer learns: a wolf or not, nothing more. -/
+def divineResult (v : Village) (t : Cid) : LogResult :=
+  if isWolf v t then .wolf else .nonWolf
+
+/-- A seer's or a bodyguard's night. Divining someone executed today works as on anyone else. -/
+def resolveNight (v : Village) (st : DayState) (a : Action) : DayState :=
+  match a.actor with
+  | none => st
+  | some actor =>
+    match a.actionType, v.roles[actor]?, a.target with
+    | .divine, some .seer, some t =>
+      let st := st.addLog (privateLog actor .divine (some t) (divineResult v t))
+      if isHamster v t then st.addDeath t .hamsterCurse else st
+    | .guard, some .bodyguard, some t => st.addLog (privateLog actor .guard (some t) .guarded)
+    | _, _, _ => st
+
+/-- Everyone guarded tonight: every bodyguard's guard counts. -/
+def guardedIds (v : Village) (night : Array Action) : Array Cid :=
+  night.filterMap fun a =>
+    match a.actionType, a.actor.bind (v.roles[·]?), a.target with
+    | .guard, some .bodyguard, some t => some t
+    | _, _, _ => none
 
 /-- The targets with the most of the actions `counted` picks out: one, several on a tie, or none
     when there is no such action. -/
@@ -313,26 +329,30 @@ def tiedBite (v : Village) (actions : Array Action) : Array Cid :=
   let top := topTargets actions v.roles.size (isWolfBite v)
   if top.size > 1 then top else #[]
 
-/-- The pack's one bite. Its log goes to every living wolf, in the name of the first wolf that
-    chose the target (no actor if only the system did). -/
-def resolveBite (v : Village) (guarded : Option Cid) (actions : Array Action) (st : DayState) :
+/-- The pack's one bite, among the bites of the `night` (those of an executed wolf are not in
+    it). It fails on someone already `gone` (executed, or dead with them), on a guarded creature
+    and on a hamster; the wolves only learn that it failed. Its log goes to every wolf still
+    there at night, in the name of the first wolf that chose the target (no actor if only the
+    system did). -/
+def resolveBite (v : Village) (night : Array Action) (gone : DayState) (st : DayState) :
     DayState :=
-  match computeBiteTarget v actions with
+  match computeBiteTarget v night with
   | none => st
   | some t =>
-    let lead := (actions.find? fun a => isWolfBite v a && a.target == some t && a.actor.isSome).bind
+    let lead := (night.find? fun a => isWolfBite v a && a.target == some t && a.actor.isSome).bind
       (·.actor)
-    let pack := (creatureIds v).filter fun c => isAlive v c && v.roles[c]? == some .wolf
+    let pack := (creatureIds v).filter fun c => isAlive v c && isWolf v c && !gone.isDying c
     let packLog (r : LogResult) : Log := ⟨.only pack, .bite, lead, some t, some r⟩
-    if guarded == some t then st.addLog (packLog .guarded)
+    if gone.isDying t then st.addLog (packLog .failed)
+    else if (guardedIds v night).contains t then st.addLog (packLog .failed)
     else if isHamster v t then
-      -- A hamster survives a bite; nobody learns of it during the game, not even the wolves.
-      st.addLog ⟨.afterall, .bite, lead, some t, some .survived⟩
+      -- The true reason is told once the game is over.
+      (st.addLog (packLog .failed)).addLog ⟨.afterall, .bite, lead, some t, some .survived⟩
     else (st.addLog (packLog .dead)).addDeath t .bite
 
 /-- The medium learns whether the executed creature was a wolf. -/
 def notifyExecution (v : Village) (st : DayState) (executed : Cid) : DayState :=
-  let res := if isWolfRole v executed then LogResult.wolf else .nonWolf
+  let res := if isWolf v executed then LogResult.wolf else .nonWolf
   (creatureIds v).foldl (init := st) fun st c =>
     if isAlive v c && !st.isDying c && v.roles[c]? == some .medium then
       st.addLog (privateLog c .medium (some executed) res)
@@ -378,18 +398,84 @@ def isLiveAction (v : Village) (a : Action) : Bool :=
 def liveActions (v : Village) (submitted : Array Action) : Array Action :=
   submitted.filter (isLiveAction v)
 
-/-- Resolve one full cycle (night actions + vote) and append it to the village. -/
+/-- Resolve one full cycle and append it to the village. In order: the proposals; the vote and
+    the execution (with whoever dies along); then the night, for those still there — divining,
+    guarding, the bite — and the deaths that follow from it. -/
 def processDay (v : Village) (submitted : Array Action) : Village × DayResult :=
   let actions := liveActions v submitted
-  let guarded := firstGuardTarget actions
-  let st := actions.foldl (resolveAction v) (resolveBite v guarded actions {})
+  let st := actions.foldl (resolveLove v) {}
   let voted := computeVoteDeath actions v.roles.size
-  let st := match voted with
-    | some t => notifyExecution v (st.addDeath t .vote) t
+  let gone := match voted with
+    | some t => notifyExecution v (resolveDeathChain v (st.addDeath t .vote)) t
     | none => st
+  let night := actions.filter fun a =>
+    match a.actor with
+    | some c => !gone.isDying c
+    | none => true
+  let st := resolveBite v night gone (night.foldl (resolveNight v) gone)
   let st := publishDeaths (resolveDeathChain v st)
   ({ v with days := v.days.push ⟨actions, st.logs⟩ },
-    ⟨voted, tiedVote actions v.roles.size, tiedBite v actions, st.deaths, st.logs⟩)
+    ⟨voted, tiedVote actions v.roles.size, tiedBite v night, st.deaths, st.logs⟩)
+
+/-! ## Validation -/
+
+inductive ActionError where
+  /-- The actor cannot do this today (wrong role, wrong day). -/
+  | notAvailable
+  | noTarget
+  /-- Not one of the targets `availableActions` offers. -/
+  | badTarget
+  /-- The same actor gave the same action twice. -/
+  | duplicate
+  deriving BEq, DecidableEq, Repr, Inhabited
+
+/-- The action whose `availableActions` entry decides whether `a` is allowed: a prevote is held
+    to what a vote is. -/
+def actionKind (a : Action) : ActionType :=
+  match a.actionType with
+  | .prevote => .vote
+  | t => t
+
+/-- What is wrong with `a` today, if anything. A creature's action must be one of its
+    `availableActions`, aimed at one of its targets. The system's vote or bite (no actor) needs a
+    day with a vote, and a living target (for a bite, not a wolf). -/
+def actionError (v : Village) (a : Action) : Option ActionError :=
+  match a.actor with
+  | some c =>
+    match (availableActions v c v.days.size).find? (·.actionType == actionKind a) with
+    | none => some .notAvailable
+    | some av =>
+      match a.target with
+      | none => some .noTarget
+      | some t => if av.targets.contains t then none else some .badTarget
+  | none =>
+    if v.days.size == 0 then some .notAvailable else
+    match a.target with
+    | none => some .noTarget
+    | some t =>
+      if t < v.roles.size && isAlive v t && (isVote a || !isWolf v t) then none
+      else some .badTarget
+
+/-- Two actions one creature may not give together: the same kind twice. (Prevotes, one per
+    earlier round, and the system's votes and bites may repeat.) -/
+def clashes (a b : Action) : Bool :=
+  a.actor.isSome && a.actor == b.actor && a.actionType == b.actionType && a.actionType != .prevote
+
+/-- The first action that cannot be accepted. The dead are not judged: their actions are
+    dropped, as always. -/
+def firstInvalid (v : Village) (submitted : Array Action) : Option (Action × ActionError) :=
+  let live := liveActions v submitted
+  (Array.range live.size).findSome? fun i =>
+    let a := live[i]!
+    if (live.extract 0 i).any (clashes a) then some (a, .duplicate)
+    else (actionError v a).map (a, ·)
+
+/-- `processDay`, after checking the actions: nothing is processed unless all of them are valid. -/
+def processDayChecked (v : Village) (submitted : Array Action) :
+    Except (Action × ActionError) (Village × DayResult) :=
+  match firstInvalid v submitted with
+  | some e => .error e
+  | none => .ok (processDay v submitted)
 
 /-! ## Victory -/
 
@@ -405,9 +491,6 @@ def coupleAlive (v : Village) : Bool :=
 
 def hamsterAlive (v : Village) : Bool :=
   (creatureIds v).any fun c => v.roles[c]? == some .hamster && isAlive v c
-
-def isWolf (v : Village) (c : Cid) : Bool :=
-  v.roles[c]? == some .wolf
 
 /-- Living wolves and living humans. The count is by species, not by team: wolves are the `wolf`
     role only; everyone else but the hamster is a human (madman, lover and bitch included); the
@@ -452,11 +535,22 @@ def canSee (l : Log) (viewer : Cid) (gameOver : Bool) : Bool :=
   | .afterall => gameOver
   | .only rs => rs.contains viewer
 
-/-- The logs `viewer` may see, as references into `v.days`, in order. -/
+def isPrivate (l : Log) : Bool :=
+  match l.receivers with
+  | .only _ => true
+  | _ => false
+
+/-- `id` died on this day. -/
+def diedOn (d : Day) (id : Cid) : Bool :=
+  d.logs.any (isPublicDeathOf · id)
+
+/-- The logs `viewer` may see, as references into `v.days`, in order. The dead learn nothing:
+    what was addressed to `viewer` on the day they died stays hidden until the game is over. -/
 def visibleLogs (v : Village) (viewer : Cid) (gameOver : Bool) : Array LogRef :=
   v.days.zipIdx.flatMap fun (day, d) =>
+    let tooLate := !gameOver && diedOn day viewer
     day.logs.zipIdx.filterMap fun (l, i) =>
-      if canSee l viewer gameOver then some ⟨d, i⟩ else none
+      if canSee l viewer gameOver && !(tooLate && isPrivate l) then some ⟨d, i⟩ else none
 
 def buildToday (v : Village) : Today :=
   let day := v.days.size

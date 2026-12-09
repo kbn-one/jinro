@@ -116,8 +116,8 @@ theorem addDeath_size_le (st : DayState) (c : Cid) (a : ActionType) :
   split <;> simp
 
 /-- The pack kills at most one creature a night, however many wolves bite. -/
-theorem resolveBite_deaths (v : Village) (g : Option Cid) (as : Array Action) (st : DayState) :
-    (resolveBite v g as st).deaths.size ≤ st.deaths.size + 1 := by
+theorem resolveBite_deaths (v : Village) (as : Array Action) (gone st : DayState) :
+    (resolveBite v as gone st).deaths.size ≤ st.deaths.size + 1 := by
   unfold resolveBite
   split
   · omega
@@ -126,7 +126,9 @@ theorem resolveBite_deaths (v : Village) (g : Option Cid) (as : Array Action) (s
     · simp [DayState.addLog]
     · split
       · simp [DayState.addLog]
-      · exact addDeath_size_le _ _ _
+      · split
+        · simp [DayState.addLog]
+        · exact addDeath_size_le _ _ _
 
 /-! ## Winning -/
 
@@ -174,6 +176,59 @@ theorem no_wolves_of_winner_villagers (v : Village) (h : winner v = some .villag
   cases hg : gameOver v <;> cases hc : coupleAlive v <;> cases hh : hamsterAlive v <;>
     simp_all [winner]
 
+/-! ## Roles and judgements -/
+
+/-- The madman is a human: never a wolf to the seer, the medium, the bite or the head count. -/
+theorem madman_not_wolf (v : Village) (c : Cid) (h : v.roles[c]? = some .madman) :
+    isWolf v c = false := by
+  simp only [isWolf, h]
+  rfl
+
+/-- The seer is told "a wolf" of wolves only; of everyone else, the madman included, "not a
+    wolf". -/
+theorem divineResult_spec (v : Village) (c : Cid) :
+    divineResult v c = if v.roles[c]? = some .wolf then .wolf else .nonWolf := by
+  unfold divineResult isWolf
+  cases v.roles[c]? with
+  | none => rfl
+  | some r => cases r <;> rfl
+
+/-! ## Validation -/
+
+theorem ActionType.eq_of_beq {a b : ActionType} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+/-- A creature's action that passes is one of its available actions (a prevote passes as a vote
+    would), aimed at one of its targets. -/
+theorem actionError_none {v : Village} {a : Action} {c : Cid} (hc : a.actor = some c)
+    (h : actionError v a = none) :
+    ∃ av ∈ availableActions v c v.days.size, av.actionType = actionKind a ∧
+      ∃ t, a.target = some t ∧ t ∈ av.targets := by
+  unfold actionError at h
+  rw [hc] at h
+  dsimp only at h
+  split at h
+  · simp at h
+  · rename_i av hav
+    split at h
+    · simp at h
+    · rename_i t ht
+      split at h
+      · rename_i hin
+        exact ⟨av, Array.mem_of_find?_eq_some hav,
+          ActionType.eq_of_beq (by simpa using Array.find?_some hav), t, ht, by simpa using hin⟩
+      · simp at h
+
+/-- Nothing is processed unless every action is valid: when `processDayChecked` answers, it
+    answers what `processDay` does, and no action was refused. -/
+theorem processDayChecked_ok {v : Village} {s : Array Action} {r : Village × DayResult}
+    (h : processDayChecked v s = .ok r) : firstInvalid v s = none ∧ r = processDay v s := by
+  unfold processDayChecked at h
+  split at h
+  · simp at h
+  · rename_i hn
+    exact ⟨hn, by cases h; rfl⟩
+
 /-! ## Who sees what -/
 
 /-- In-game (before anyone wins), a creature sees a log only if it is public or addressed to it. -/
@@ -188,20 +243,37 @@ theorem canSee_in_game {l : Log} {c : Cid} (h : canSee l c false = true) :
 /-- Every log reference in a creature's view points at a real log that creature may see. -/
 theorem mem_visibleLogs {v : Village} {c : Cid} {go : Bool} {r : LogRef}
     (h : r ∈ visibleLogs v c go) :
-    ∃ day l, v.days[r.day]? = some day ∧ day.logs[r.index]? = some l ∧ canSee l c go = true := by
+    ∃ day l, v.days[r.day]? = some day ∧ day.logs[r.index]? = some l ∧ canSee l c go = true ∧
+      (go = false → diedOn day c = true → isPrivate l = false) := by
   simp only [visibleLogs, Array.mem_flatMap, Array.mem_filterMap] at h
   obtain ⟨⟨day, d⟩, hd, ⟨l, i⟩, hl, hsome⟩ := h
   rw [Array.mem_zipIdx_iff_getElem?] at hd hl
   split at hsome
+  · rename_i hc
+    cases hsome
+    simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff,
+      Bool.not_eq_false'] at hc
+    refine ⟨day, l, hd, hl, hc.1, fun hgo hdied => ?_⟩
+    rcases hc.2 with h1 | h1
+    · rcases h1 with h2 | h2
+      · simp [hgo] at h2
+      · simp [hdied] at h2
+    · exact h1
   · cases hsome
-    exact ⟨day, l, hd, hl, ‹_›⟩
-  · cases hsome
+
+/-- The dead learn nothing: in-game, nothing addressed to a creature on the day it died is in
+    its view. -/
+theorem dead_learn_nothing {v : Village} {c : Cid} {r : LogRef} (h : r ∈ visibleLogs v c false) :
+    ∃ day l, v.days[r.day]? = some day ∧ day.logs[r.index]? = some l ∧
+      (diedOn day c = true → isPrivate l = false) := by
+  obtain ⟨day, l, hd, hl, _, hp⟩ := mem_visibleLogs h
+  exact ⟨day, l, hd, hl, hp rfl⟩
 
 /-- So, in-game, every log a creature is shown is public or addressed to it. -/
 theorem visibleLogs_in_game {v : Village} {c : Cid} {r : LogRef} (h : r ∈ visibleLogs v c false) :
     ∃ day l, v.days[r.day]? = some day ∧ day.logs[r.index]? = some l ∧
       (l.receivers = .all ∨ ∃ rs, l.receivers = .only rs ∧ c ∈ rs) := by
-  obtain ⟨day, l, hd, hl, hs⟩ := mem_visibleLogs h
+  obtain ⟨day, l, hd, hl, hs, _⟩ := mem_visibleLogs h
   exact ⟨day, l, hd, hl, canSee_in_game hs⟩
 
 end Jinro
