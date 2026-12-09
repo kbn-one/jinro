@@ -248,22 +248,92 @@ Deno.test("room options: a random first divination, no guarding the same person 
   );
   for (const options of [{ firstDivine: "dice" }, { consecutiveGuard: 1 }]) {
     assertEquals(
-      (await call("POST", "", undefined, { roles: ["wolf"], options })).status,
+      (await call("POST", "", undefined, {
+        roles: ["wolf", "seer", "villager"],
+        options,
+      })).status,
       400,
     );
   }
 });
 
+Deno.test("a lover's proposal is chosen for them on day 1, and can be changed but not withdrawn", async () => {
+  const { roomId, roomKey } = await roomOf([
+    "wolf",
+    "lover",
+    "villager",
+    "villager",
+    "villager",
+  ]);
+  const players = await seat(roomId, ["A", "B", "C", "D", "E"]);
+  await call("POST", `/${roomId}/go`, roomKey);
+  const view = async (i: number) =>
+    (await call(
+      "GET",
+      `/${roomId}/players/${players[i].playId}`,
+      players[i].playKey,
+    )).body as PlayerView;
+  const act = async (i: number, actions: unknown) =>
+    (await call(
+      "PUT",
+      `/${roomId}/players/${players[i].playId}/actions`,
+      players[i].playKey,
+      { actions },
+    )).body as PlayerView;
+  const views = await Promise.all(players.map((_, i) => view(i)));
+  const lover = views.findIndex((v) => v.you.role === "lover");
+  // Nobody is offered a suicide.
+  assert(
+    views.every((v) => v.you.choices.every((c) => c.actionType !== "suicide")),
+  );
+  await call("POST", `/${roomId}/go`, roomKey);
+
+  // Day 1 opens with a partner already chosen: someone else.
+  const chosen = (await view(lover)).you.submitted;
+  assertEquals(chosen.map((a) => a.actionType), ["love"]);
+  assert(chosen[0].target !== players[lover].playId);
+  // Voting without proposing keeps the proposal; so does withdrawing everything.
+  const other = players.find((p, i) =>
+    i !== lover && p.playId !== chosen[0].target
+  )!;
+  const voted = await act(lover, [{
+    actionType: "vote",
+    target: other.playId,
+  }]);
+  assertEquals(voted.you.submitted.map((a) => a.actionType).sort(), [
+    "love",
+    "vote",
+  ]);
+  assertEquals((await act(lover, [])).you.submitted, chosen);
+  // A new proposal replaces it.
+  const changed = await act(lover, [{
+    actionType: "love",
+    target: other.playId,
+  }]);
+  assertEquals(changed.you.submitted, [{
+    actionType: "love",
+    target: other.playId,
+  }]);
+  // The day goes through, and the two are a couple.
+  const next = await call("POST", `/${roomId}/go`, roomKey);
+  assertEquals(next.status, 200, JSON.stringify(next.body));
+  assert(
+    (await view(lover)).you.logs.some((l) =>
+      l.actionType === "love" && l.target?.playId === other.playId
+    ),
+  );
+});
+
 Deno.test("the lobby: a full room, a taken name, too early a go", async () => {
-  const { roomId, roomKey } = await roomOf(["wolf", "villager"]);
-  await seat(roomId, ["A"]);
+  const { roomId, roomKey } = await roomOf(["wolf", "villager", "villager"]);
+  await seat(roomId, ["A", "Z"]);
   assertEquals(
     (await call("POST", `/${roomId}/players`, undefined, { name: "A" })).status,
     409,
   );
   const early = await call("POST", `/${roomId}/go`, roomKey);
   assertEquals(early.status, 409);
-  assert(String(early.body.detail).includes("1 of 2"));
+  assert(String(early.body.detail).includes("2 of 3"));
   await seat(roomId, ["B"]);
   assertEquals(
     (await call("POST", `/${roomId}/players`, undefined, { name: "C" })).status,
@@ -272,7 +342,15 @@ Deno.test("the lobby: a full room, a taken name, too early a go", async () => {
 });
 
 Deno.test("bad requests are problems with a detail", async () => {
-  for (const roles of [[], ["dragon"], "wolf"]) {
+  for (
+    const roles of [
+      [],
+      ["dragon"],
+      "wolf",
+      ["wolf", "seer"],
+      ["seer", "villager", "villager"],
+    ]
+  ) {
     const r = await call("POST", "", undefined, { roles });
     assertEquals(r.status, 400);
     assert(typeof r.body.detail === "string");

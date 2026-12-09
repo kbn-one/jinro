@@ -44,6 +44,8 @@ export const ROLE_TYPES: readonly RoleType[] = [
   "bitch",
 ];
 
+/** The engine refuses a village of fewer than three, or without a wolf. */
+export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 30;
 export const MAX_NAME_LENGTH = 40;
 
@@ -111,14 +113,19 @@ export function newRoom(
 ): Room {
   const roles = init.roles;
   if (
-    !Array.isArray(roles) || roles.length === 0 ||
+    !Array.isArray(roles) || roles.length < MIN_PLAYERS ||
     roles.length > MAX_PLAYERS ||
     !roles.every((r) => ROLE_TYPES.includes(r as RoleType))
   ) {
     throw new GameError(
       400,
-      `roles must be 1 to ${MAX_PLAYERS} of: ${ROLE_TYPES.join(", ")}`,
+      `roles must be ${MIN_PLAYERS} to ${MAX_PLAYERS} of: ${
+        ROLE_TYPES.join(", ")
+      }`,
     );
+  }
+  if (!roles.includes("wolf")) {
+    throw new GameError(400, "roles must include a wolf");
   }
   const rule = (init.rule ?? { vote: { tag: "public" } }) as Rule;
   if (rule?.vote?.tag !== "public" && rule?.vote?.tag !== "private") {
@@ -236,10 +243,26 @@ export function go(
     room.game.village,
     actions,
   );
+  // A proposal is due on day 1 (the engine insists): the room picks a partner at random for
+  // every lover and bitch and shows it as already submitted; they may change it.
+  const pending: Room["pending"] = {};
+  if (today.dayNumber === 1 && !today.winner) {
+    today.creatureStatuses.forEach((s, i) => {
+      const targets = s.availableActions.find((c) => c.actionType === "love")
+        ?.targets ?? [];
+      const p = room.players[indexOfCreature(shuffle(targets)[0] ?? "")];
+      if (p) {
+        pending[room.players[i].playId] = [{
+          actionType: "love",
+          target: p.playId,
+        }];
+      }
+    });
+  }
   return {
     ...room,
     game: { village, today, results: [...room.game.results, result] },
-    pending: {},
+    pending,
     rev: room.rev + 1,
   };
 }
@@ -251,7 +274,7 @@ const randomFirstDivine = (room: Room): boolean =>
 /**
  * What player `i` may do today: the engine's `availableActions`, narrowed by the room's options
  * (no divination to choose on a random first night; no guarding the same person twice running
- * where that is off).
+ * where that is off; no suicide).
  */
 function choicesOf(room: Room, i: number): AvailableAction[] {
   const game = room.game!;
@@ -263,6 +286,8 @@ function choicesOf(room: Room, i: number): AvailableAction[] {
       a.actor === me && a.actionType === "guard"
     )?.target;
   return choices
+    // Leaving the game is not offered to players here (the engine allows it to anyone).
+    .filter((c) => c.actionType !== "suicide")
     .filter((c) => !(c.actionType === "divine" && randomFirstDivine(room)))
     .map((c) =>
       c.actionType === "guard" && lastGuard
@@ -314,6 +339,13 @@ export function submit(room: Room, playId: string, actions: unknown): Room {
     }
     return { actionType, target };
   });
+  // A due proposal cannot be withdrawn, only changed: without a new one, the earlier one stays.
+  const due = choices.some((c) => c.actionType === "love") &&
+    !clean.some((a) => a.actionType === "love");
+  const kept = due
+    ? (room.pending[playId] ?? []).filter((a) => a.actionType === "love")
+    : [];
+  clean.push(...kept);
   const pending = { ...room.pending };
   if (clean.length) pending[playId] = clean;
   else delete pending[playId];

@@ -101,7 +101,13 @@ export async function playGame(
     const actions: Action[] = [];
     for (const s of today.creatureStatuses) {
       for (const a of s.availableActions) {
-        if (a.targets.length && rand() < 0.85) {
+        // A proposal is due on day 1; leaving the game is rare.
+        const p = a.actionType === "love"
+          ? 1
+          : a.actionType === "suicide"
+          ? 0.03
+          : 0.85;
+        if (a.targets.length && rand() < p) {
           actions.push({
             actor: s.id,
             actionType: a.actionType,
@@ -115,7 +121,15 @@ export async function playGame(
       actions.push({
         actor: pick(ids),
         actionType: pick(
-          ["vote", "bite", "divine", "guard", "love", "fake-love"] as const,
+          [
+            "vote",
+            "bite",
+            "divine",
+            "guard",
+            "love",
+            "fake-love",
+            "suicide",
+          ] as const,
         ),
         target: rand() < 0.9 ? pick(ids) : undefined,
       });

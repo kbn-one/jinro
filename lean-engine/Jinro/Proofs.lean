@@ -219,15 +219,36 @@ theorem actionError_none {v : Village} {a : Action} {c : Cid} (hc : a.actor = so
           ActionType.eq_of_beq (by simpa using Array.find?_some hav), t, ht, by simpa using hin⟩
       · simp at h
 
-/-- Nothing is processed unless every action is valid: when `processDayChecked` answers, it
-    answers what `processDay` does, and no action was refused. -/
+/-- Nothing is processed unless every action is valid and none that is due is missing: when
+    `processDayChecked` answers, it answers what `processDay` does. -/
 theorem processDayChecked_ok {v : Village} {s : Array Action} {r : Village × DayResult}
-    (h : processDayChecked v s = .ok r) : firstInvalid v s = none ∧ r = processDay v s := by
+    (h : processDayChecked v s = .ok r) :
+    firstInvalid v s = none ∧ firstMissing v s = none ∧ r = processDay v s := by
   unfold processDayChecked at h
   split at h
   · simp at h
   · rename_i hn
-    exact ⟨hn, by cases h; rfl⟩
+    rw [Option.or_eq_none_iff] at hn
+    exact ⟨hn.1, hn.2, by cases h; rfl⟩
+
+/-- A village that is created has at least three creatures, one of them a wolf. -/
+theorem createVillageChecked_ok {roles : Array RoleType} {v : Village}
+    (h : createVillageChecked roles = .ok v) :
+    v.roles = roles ∧ 3 ≤ roles.size ∧ roles.contains .wolf = true := by
+  unfold createVillageChecked villageError at h
+  split at h
+  · simp at h
+  · rename_i hn
+    cases h
+    refine ⟨rfl, ?_⟩
+    split at hn
+    · simp at hn
+    · split at hn
+      · simp at hn
+      · exact ⟨by omega, by simp_all⟩
+
+/-- A suicide is announced as what it is. -/
+theorem publicDeathAction_suicide : publicDeathAction .suicide = .suicide := rfl
 
 /-! ## Who sees what -/
 

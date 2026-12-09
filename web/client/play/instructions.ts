@@ -23,9 +23,15 @@ export function agentInstructions(i: InstructionsInput): string {
   const auth = `Authorization: Bearer ${i.playKey}`;
   const roles = ROLES.map((r) => `- ${r}（${ROLE_LABEL[r]}）: ${ROLE_HELP[r]}`)
     .join("\n");
-  const actions =
-    (["vote", "divine", "guard", "bite", "love", "fake-love"] as const)
-      .map((a) => `\`${a}\`（${ACTION_LABEL[a]}）`).join("、");
+  const actions = ([
+    "vote",
+    "divine",
+    "guard",
+    "bite",
+    "love",
+    "fake-love",
+  ] as const)
+    .map((a) => `\`${a}\`（${ACTION_LABEL[a]}）`).join("、");
   return `# 人狼ゲームのプレイヤーとして参加してください
 
 あなたは人狼ゲーム（jinro）の部屋 \`${i.roomId}\` で、プレイヤー「${i.name}」として遊びます。
@@ -67,6 +73,7 @@ curl -s -X PUT '${me}/actions' -H '${auth}' -H 'content-type: application/json' 
 
 - \`actions\` は今日の行動の**全部**です。送るたびに前の提出を置き換えます。\`[]\` で取り消し。
 - \`actionType\` と \`target\` は、必ず \`you.choices\` にある組み合わせから選んでください。それ以外は 400 で断られます。
+- 恋人・悪女は 1 日目に必ず求婚します。相手は最初からランダムに 1 人選ばれて \`you.submitted\` に入っているので、変えたければ \`love\` を出し直してください（取り消しはできません）。
 - 行動の種類: ${actions}
 
 ## 一日の流れ

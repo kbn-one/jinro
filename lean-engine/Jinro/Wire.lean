@@ -9,8 +9,10 @@ TypeScript types.
 
 ```text
 {"op":"createVillage","roles":[...],"rule":{...}}  -> {"ok":{"village":..,"today":..}}
+  fewer than 3 roles, or no wolf among them           -> {"error":"invalid village: .."}
 {"op":"processDay","village":{...},"actions":[...]} -> {"ok":{"result":..,"village":..,"today":..}}
-  an action the actor may not take today (see `availableActions`) -> {"error":"invalid action: .."}
+  an action the actor may not take today (see `availableActions`), or a due one missing
+                                                      -> {"error":"invalid action: .."}
 anything that fails                                 -> {"error":"..."}
 ```
 
@@ -45,13 +47,14 @@ def actionStr : ActionType → String
   | .vote => "vote" | .unknown => "unknown" | .bite => "bite" | .divine => "divine"
   | .medium => "medium" | .guard => "guard" | .hamsterCurse => "hamster-curse" | .love => "love"
   | .loversSuicide => "lovers-suicide" | .fakeLove => "fake-love" | .prevote => "prevote"
+  | .suicide => "suicide"
 
 def actionOf : String → M ActionType
   | "vote" => pure .vote | "unknown" => pure .unknown | "bite" => pure .bite
   | "divine" => pure .divine | "medium" => pure .medium | "guard" => pure .guard
   | "hamster-curse" => pure .hamsterCurse | "love" => pure .love
   | "lovers-suicide" => pure .loversSuicide | "fake-love" => pure .fakeLove
-  | "prevote" => pure .prevote
+  | "prevote" => pure .prevote | "suicide" => pure .suicide
   | s => throw s!"bad request: unknown action type: {s}"
 
 def resultStr : LogResult → String
@@ -190,6 +193,7 @@ def errorStr : ActionError → String
   | .noTarget => "it needs a target"
   | .badTarget => "that is not one of its targets"
   | .duplicate => "it is given twice"
+  | .required => "it is required today"
 
 def creatureOut (c : Creature) : Json :=
   Json.mkObj [("id", c.id), ("role", Json.mkObj [("roleType", roleStr c.roleType), ("opts", c.opts)])]
@@ -226,7 +230,11 @@ def createVillage (req : Json) : M Json := do
     let r := roles[i]!
     pure (⟨s!"c{i + 1}", ← roleOf (← str (← field r "roleType")),
       (optField r "opts").getD (.arr #[])⟩ : Creature)
-  let src : VillageIn := ⟨rule, creatures, Jinro.createVillage (creatures.map (·.roleType))⟩
+  let village ← match Jinro.createVillageChecked (creatures.map (·.roleType)) with
+    | .ok v => pure v
+    | .error .tooFew => throw "invalid village: it needs at least 3 creatures"
+    | .error .noWolf => throw "invalid village: it needs a wolf"
+  let src : VillageIn := ⟨rule, creatures, village⟩
   let ids : Ids := ⟨creatures.map (·.id)⟩
   pure (Json.mkObj [("village", villageOut src src.village),
     ("today", todayOut ids (buildToday src.village))])

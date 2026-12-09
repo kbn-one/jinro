@@ -28,6 +28,9 @@ inductive ActionType where
   | hamsterCurse
   /-- A vote of an earlier round, kept for the record only: it is never counted. -/
   | prevote
+  /-- Leaving the game by one's own hand: open to anyone alive, any day (a player who drops
+      out). Also the cause of that death, which is announced as such. -/
+  | suicide
   deriving BEq, DecidableEq, Repr, Inhabited
 
 inductive CauseOfDeath where
@@ -140,6 +143,7 @@ def canDoAction (r : RoleType) (a : ActionType) (day : Nat) : Bool :=
   | .bite, .wolf => day ≥ 1
   | .love, .lover | .love, .bitch => day == 1
   | .fakeLove, .bitch => day == 1
+  | .suicide, _ => true
   | _, _ => false
 
 /-! ## Life and death (derived from public logs) -/
@@ -211,13 +215,15 @@ def availableActions (v : Village) (id : Cid) (day : Nat) : Array AvailableActio
     let pushIf (out : Array AvailableAction) (a : ActionType) (targets : Array Cid) :=
       if canDoAction r a day then out.push ⟨a, targets⟩ else out
     let out := pushIf #[] .vote (aliveIdsExcept v id)
-    match r with
-    | .seer => pushIf out .divine (aliveIdsExcept v id)
-    | .bodyguard => pushIf out .guard (aliveIdsExcept v id)
-    | .wolf => pushIf out .bite (aliveNonWolfIds v)
-    | .lover => pushIf out .love (aliveIdsExcept v id)
-    | .bitch => pushIf (pushIf out .love (aliveIdsExcept v id)) .fakeLove (aliveIdsExcept v id)
-    | _ => out
+    let out := match r with
+      | .seer => pushIf out .divine (aliveIdsExcept v id)
+      | .bodyguard => pushIf out .guard (aliveIdsExcept v id)
+      | .wolf => pushIf out .bite (aliveNonWolfIds v)
+      | .lover => pushIf out .love (aliveIdsExcept v id)
+      | .bitch => pushIf (pushIf out .love (aliveIdsExcept v id)) .fakeLove (aliveIdsExcept v id)
+      | _ => out
+    -- Suicide has one target: oneself.
+    pushIf out .suicide #[id]
 
 /-! ## Day resolution -/
 
@@ -448,19 +454,33 @@ def winner (v : Village) : Option Team :=
 def teamIn (v : Village) (c : Cid) (r : RoleType) : Team :=
   if (partnerOf v #[] c).isSome then .lovers else teamOf r
 
-/-- One day's outcome for the living's `actions`. In order: the proposals; the vote and the
+/-- One day's outcome for the living's actions. In order: the suicides; the proposals; the vote and the
     execution (with whoever dies along); then, unless that decided the game (`gameOver`), the
     night, for those still there — divining, guarding, the bite — and the deaths that follow
     from it. The game is judged twice a day: after the execution and after the night. -/
-def resolveDay (v : Village) (actions : Array Action) : DayResult :=
-  let st := actions.foldl (resolveLove v) {}
-  let voted := computeVoteDeath actions v.roles.size
-  let tied := tiedVote actions v.roles.size
+def resolveDay (v : Village) (submitted : Array Action) : DayResult :=
+  -- Those who leave by their own hand go first, and whoever dies with them; nothing else they
+  -- gave counts, and nobody can vote them out any more.
+  let left := resolveDeathChain v (submitted.foldl (init := {}) fun st a =>
+    match a.actionType, a.actor with
+    | .suicide, some c => st.addDeath c .suicide
+    | _, _ => st)
+  let actions := submitted.filter fun a =>
+    match a.actor with
+    | some c => !left.isDying c
+    | none => true
+  let st := resolveDeathChain v (actions.foldl (resolveLove v) left)
+  let ballots := actions.filter fun a =>
+    match a.target with
+    | some t => !st.isDying t
+    | none => true
+  let voted := computeVoteDeath ballots v.roles.size
+  let tied := tiedVote ballots v.roles.size
   let gone := match voted with
     | some t => notifyExecution v (resolveDeathChain v (st.addDeath t .vote)) t
     | none => st
   let dusk := publishDeaths gone
-  if gameOver { v with days := v.days.push ⟨actions, dusk.logs⟩ } then
+  if gameOver { v with days := v.days.push ⟨submitted, dusk.logs⟩ } then
     ⟨voted, tied, #[], dusk.deaths, dusk.logs⟩
   else
     let night := actions.filter fun a =>
@@ -487,6 +507,9 @@ inductive ActionError where
   | badTarget
   /-- The same actor gave the same action twice. -/
   | duplicate
+  /-- An action the actor must give today is missing (a lover's or a bitch's proposal on
+      day 1). -/
+  | required
   deriving BEq, DecidableEq, Repr, Inhabited
 
 /-- The action whose `availableActions` entry decides whether `a` is allowed: a prevote is held
@@ -530,10 +553,22 @@ def firstInvalid (v : Village) (submitted : Array Action) : Option (Action × Ac
     if (live.extract 0 i).any (clashes a) then some (a, .duplicate)
     else (actionError v a).map (a, ·)
 
+/-- `c` must propose today: a living lover or bitch on day 1, with someone to propose to. -/
+def mustLove (v : Village) (c : Cid) : Bool :=
+  (availableActions v c v.days.size).any fun av => av.actionType == .love && !av.targets.isEmpty
+
+/-- A proposal that is due and was not given (leaving the game excuses it), as the action that
+    is missing. -/
+def firstMissing (v : Village) (submitted : Array Action) : Option (Action × ActionError) :=
+  (creatureIds v).findSome? fun c =>
+    let gave (t : ActionType) := submitted.any fun a => a.actor == some c && a.actionType == t
+    if mustLove v c && !gave .love && !gave .suicide then some (⟨some c, .love, none⟩, .required)
+    else none
+
 /-- `processDay`, after checking the actions: nothing is processed unless all of them are valid. -/
 def processDayChecked (v : Village) (submitted : Array Action) :
     Except (Action × ActionError) (Village × DayResult) :=
-  match firstInvalid v submitted with
+  match (firstInvalid v submitted).or (firstMissing v submitted) with
   | some e => .error e
   | none => .ok (processDay v submitted)
 
@@ -576,7 +611,25 @@ def buildToday (v : Village) : Today :=
         causeOfDeath := causeOfDeath v c
         visibleLogs := visibleLogs v c w.isSome } }
 
+inductive VillageError where
+  /-- Fewer than three creatures. -/
+  | tooFew
+  | noWolf
+  deriving BEq, DecidableEq, Repr, Inhabited
+
+/-- A village needs at least three creatures, one of them a wolf. -/
+def villageError (roles : Array RoleType) : Option VillageError :=
+  if roles.size < 3 then some .tooFew
+  else if !roles.contains .wolf then some .noWolf
+  else none
+
 def createVillage (roles : Array RoleType) : Village :=
   ⟨roles, #[]⟩
+
+/-- `createVillage`, after checking the roles. -/
+def createVillageChecked (roles : Array RoleType) : Except VillageError Village :=
+  match villageError roles with
+  | some e => .error e
+  | none => .ok (createVillage roles)
 
 end Jinro

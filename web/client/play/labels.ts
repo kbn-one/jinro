@@ -64,6 +64,7 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   "lovers-suicide": "後追い",
   "fake-love": "偽求婚",
   prevote: "投票 (前の回)",
+  suicide: "突然死",
 };
 
 export const RESULT_LABEL: Record<string, string> = {
@@ -124,6 +125,7 @@ const DEATH: Partial<Record<ActionType, string>> = {
   bite: "人狼に噛まれて死んだ",
   "lovers-suicide": "恋人の後を追って死んだ",
   "hamster-curse": "占われて死んだ（呪殺）",
+  suicide: "突然死した",
 };
 
 /** A log entry as a sentence. */
