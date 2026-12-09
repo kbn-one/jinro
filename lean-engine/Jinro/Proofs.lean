@@ -143,14 +143,14 @@ theorem winner_isSome_of_gameOver (v : Village) (h : gameOver v = true) :
   unfold winner
   simp only [h]
   repeat' split
-  all_goals simp_all
+  all_goals first | rfl | simp_all
 
-/-- The lovers win exactly when the game ends with a couple alive. -/
+/-- The lovers win exactly when the game ends with a couple alive (so with someone alive). -/
 theorem winner_lovers_iff (v : Village) :
-    winner v = some .lovers ↔ gameOver v = true ∧ coupleAlive v = true := by
-  cases hg : gameOver v <;> cases hc : coupleAlive v <;> simp [winner, hg, hc] <;>
-    repeat' split
-  all_goals simp_all
+    winner v = some .lovers ↔ gameOver v = true ∧ coupleAlive v = true ∧
+      (aliveIds v).isEmpty = false := by
+  cases hg : gameOver v <;> cases hc : coupleAlive v <;> cases he : (aliveIds v).isEmpty <;>
+    simp_all [winner] <;> (repeat' split) <;> simp_all
 
 /-- The hamsters win only while a hamster is alive, and never over a living couple. -/
 theorem hamsterAlive_of_winner (v : Village) (h : winner v = some .hamsters) :
@@ -173,8 +173,24 @@ theorem no_wolves_of_headCount (v : Village) (h : (headCount v).1 = 0) :
 theorem no_wolves_of_winner_villagers (v : Village) (h : winner v = some .villagers) :
     (aliveIds v).filter (isWolf v) = #[] := by
   apply no_wolves_of_headCount
-  cases hg : gameOver v <;> cases hc : coupleAlive v <;> cases hh : hamsterAlive v <;>
-    simp_all [winner]
+  cases hg : gameOver v <;> cases he : (aliveIds v).isEmpty <;> cases hc : coupleAlive v <;>
+    cases hh : hamsterAlive v <;> simp_all [winner] <;> (repeat' split at h) <;> simp_all
+
+/-- Nobody wins exactly when the game ends with nobody alive. -/
+theorem winner_nobody_iff (v : Village) :
+    winner v = some .nobody ↔ gameOver v = true ∧ (aliveIds v).isEmpty = true := by
+  cases hg : gameOver v <;> cases he : (aliveIds v).isEmpty <;> simp [winner, hg, he] <;>
+    repeat' split
+  all_goals simp_all
+
+/-- Everyone can die in one day, without anyone leaving: a wolf, a lover who loves the wolf and
+    a lover who loves that lover; the wolf bites its own partner, and both follow. Then nobody
+    wins. Checked by running the engine at build time (`decide` cannot unfold the arrays). -/
+def everyoneDies : Village :=
+  let v := (processDay (createVillage #[.wolf, .lover, .lover]) #[]).1
+  (processDay v #[⟨some 1, .love, some 0⟩, ⟨some 2, .love, some 1⟩, ⟨some 0, .bite, some 1⟩]).1
+
+#guard (aliveIds everyoneDies).isEmpty && winner everyoneDies == some .nobody
 
 /-! ## Roles and judgements -/
 

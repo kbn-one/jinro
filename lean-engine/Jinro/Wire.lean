@@ -31,6 +31,7 @@ abbrev M := Except String
 
 def teamStr : Team → String
   | .villagers => "villagers" | .wolves => "wolves" | .lovers => "lovers" | .hamsters => "hamsters"
+  | .nobody => "nobody"
 
 def roleStr : RoleType → String
   | .villager => "villager" | .seer => "seer" | .bodyguard => "bodyguard" | .wolf => "wolf"

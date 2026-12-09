@@ -27,6 +27,7 @@ import {
   ROLE_LABEL,
   ROLES,
   TEAM_LABEL,
+  winnerLabel,
 } from "../play/labels.ts";
 import { color, font, radius } from "../tokens.ts";
 
@@ -257,7 +258,7 @@ export const JinroDemo = clientEntry(
                   2. {today.dayNumber} 日目の行動 (processDay)
                   {today.winner && (
                     <span mix={winnerStyle}>
-                      勝者: {TEAM_LABEL[today.winner]}陣営
+                      {winnerLabel(today.winner)}
                     </span>
                   )}
                 </h2>

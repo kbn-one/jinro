@@ -23,6 +23,7 @@ import {
   ROLE_LABEL,
   rolesSummary,
   TEAM_LABEL,
+  winnerLabel,
 } from "../play/labels.ts";
 import { copy, poll } from "../play/poll.ts";
 import { routes } from "../routes.ts";
@@ -130,7 +131,7 @@ export const PlayMe = clientEntry(
               {you.name}{" "}
               <span mix={badgeStyle}>
                 {r.phase === "over"
-                  ? `${TEAM_LABEL[r.winner!]}陣営の勝ち`
+                  ? winnerLabel(r.winner!)
                   : PHASE_LABEL[r.phase]}
               </span>
             </h2>

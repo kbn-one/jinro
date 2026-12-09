@@ -17,6 +17,8 @@ abbrev Cid := Nat
 
 inductive Team where
   | villagers | wolves | lovers | hamsters
+  /-- Not a team anyone is on: the "winner" of a game that ends with nobody alive. -/
+  | nobody
   deriving BEq, DecidableEq, Repr, Inhabited
 
 inductive RoleType where
@@ -441,10 +443,12 @@ def gameOver (v : Village) : Bool :=
   let (wolves, humans) := headCount v
   wolves == 0 || wolves ≥ humans
 
-/-- Who wins once the game is over: a living couple first, then a living hamster, then the
+/-- Who wins once the game is over: nobody if nobody is left alive (a chain of couples can take
+    everyone in one night); otherwise a living couple first, then a living hamster, then the
     village if no wolf is left, the wolves otherwise. -/
 def winner (v : Village) : Option Team :=
   if !gameOver v then none
+  else if (aliveIds v).isEmpty then some .nobody
   else if coupleAlive v then some .lovers
   else if hamsterAlive v then some .hamsters
   else if (headCount v).1 == 0 then some .villagers

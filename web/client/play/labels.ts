@@ -50,7 +50,12 @@ export const TEAM_LABEL: Record<Team, string> = {
   wolves: "人狼",
   hamsters: "ハムスター",
   lovers: "恋人",
+  nobody: "勝者なし",
 };
+
+/** The outcome in words: "村陣営の勝ち", or "勝者なし（全滅）" when no one is left. */
+export const winnerLabel = (winner: Team): string =>
+  winner === "nobody" ? "勝者なし（全滅）" : `${TEAM_LABEL[winner]}陣営の勝ち`;
 
 export const ACTION_LABEL: Record<ActionType, string> = {
   vote: "投票",

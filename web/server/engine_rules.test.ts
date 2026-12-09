@@ -291,6 +291,17 @@ Deno.test("a proposal is due on day 1; anyone may leave the game", () => {
   );
 });
 
+Deno.test("a chain of couples can take everyone in one night; then nobody wins", () => {
+  // c1 wolf, c2 lover (loves the wolf), c3 lover (loves c2); the wolf bites its own partner.
+  const g = play(["wolf", "lover", "lover"], [], [
+    [2, "love", 1],
+    [3, "love", 2],
+    [1, "bite", 2],
+  ]);
+  assertEquals(g.deads.sort(), ["c1", "c2", "c3"]);
+  assertEquals(g.today.winner, "nobody");
+});
+
 Deno.test("a village needs three creatures and a wolf", () => {
   assertThrows(
     () => play(["wolf", "villager"]),

@@ -18,7 +18,8 @@ import { base } from "./base.ts";
 
 export type CreatureId = string;
 export type LogId = string;
-export type Team = "villagers" | "wolves" | "hamsters" | "lovers";
+/** `nobody` is only ever a winner: of a game that ended with no one alive. */
+export type Team = "villagers" | "wolves" | "hamsters" | "lovers" | "nobody";
 export type ActionType =
   | "vote"
   | "unknown"
