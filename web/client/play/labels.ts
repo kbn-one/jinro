@@ -50,7 +50,12 @@ export const TEAM_LABEL: Record<Team, string> = {
   wolves: "人狼",
   hamsters: "ハムスター",
   lovers: "恋人",
+  nobody: "勝者なし",
 };
+
+/** The outcome in words: "村陣営の勝ち", or "勝者なし（全滅）" when no one is left. */
+export const winnerLabel = (winner: Team): string =>
+  winner === "nobody" ? "勝者なし（全滅）" : `${TEAM_LABEL[winner]}陣営の勝ち`;
 
 export const ACTION_LABEL: Record<ActionType, string> = {
   vote: "投票",
@@ -64,6 +69,7 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   "lovers-suicide": "後追い",
   "fake-love": "偽求婚",
   prevote: "投票 (前の回)",
+  suicide: "突然死",
 };
 
 export const RESULT_LABEL: Record<string, string> = {
@@ -124,6 +130,7 @@ const DEATH: Partial<Record<ActionType, string>> = {
   bite: "人狼に噛まれて死んだ",
   "lovers-suicide": "恋人の後を追って死んだ",
   "hamster-curse": "占われて死んだ（呪殺）",
+  suicide: "突然死した",
 };
 
 /** A log entry as a sentence. */

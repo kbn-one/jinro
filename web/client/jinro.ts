@@ -18,7 +18,8 @@ import { base } from "./base.ts";
 
 export type CreatureId = string;
 export type LogId = string;
-export type Team = "villagers" | "wolves" | "hamsters" | "lovers";
+/** `nobody` is only ever a winner: of a game that ended with no one alive. */
+export type Team = "villagers" | "wolves" | "hamsters" | "lovers" | "nobody";
 export type ActionType =
   | "vote"
   | "unknown"
@@ -31,7 +32,9 @@ export type ActionType =
   | "lovers-suicide"
   | "fake-love"
   /** A vote of an earlier round, kept for the record only: never counted. */
-  | "prevote";
+  | "prevote"
+  /** Leaving the game by one's own hand (anyone alive, any day; the target is oneself). */
+  | "suicide";
 export type CauseOfDeath = "executed" | "found-dead";
 export type RoleType =
   | "villager"

@@ -57,9 +57,13 @@ Deno.test("Day.dayNumber is 0-based and matches Today.dayNumber and log ids", ()
 });
 
 Deno.test("engine errors surface as thrown Errors", () => {
-  const [village] = engine.createVillage([{ roleType: "wolf", opts: [] }], {
-    vote: { tag: "public" },
-  });
+  const [village] = engine.createVillage(
+    (["wolf", "seer", "villager"] as const).map((roleType) => ({
+      roleType,
+      opts: [],
+    })),
+    { vote: { tag: "public" } },
+  );
   assertThrows(
     () =>
       engine.processDay(village, [

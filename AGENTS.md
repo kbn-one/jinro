@@ -49,8 +49,11 @@ Implemented roles:
 - `wolf` : 人狼 (襲撃。群れで1晩に1人)
 - `madman`: 狂人 (人狼チームの人間。占い、霊媒では人狼ではない、人数は人間として数える)
 - `hamster`: ハムスター人間 (噛まれても死なない、占われると死体になる、人数に数えない)
-- `lover` : 恋人 (自分以外の1人に求婚し、2人で恋人チームを形成する)
+- `lover` : 恋人 (1日目に自分以外の1人に必ず求婚し、2人で恋人チームを形成する)
 - `bitch` : 悪女 (恋人の亜種)
+
+村は 3 人以上で、人狼が 1 人以上必要 (`create_village` がそれ以外を拒否する)。
+生存者は誰でも `suicide` (対象は自分) でゲームから抜けられる。
 
 ### 勝利条件
 詳細と解決順は `docs/CORE_SPEC.md` (これが正)。
@@ -59,6 +62,7 @@ Implemented roles:
 - 恋狼 (相方と揃って生存している狼) は、他に狼が生存している間はどちらにも数えない。狼が恋狼だけになったら人狼として数える
 - 人狼がゼロ、または人狼数が人間数以上になるとゲーム終了
 - 終了時の勝者 (上から順)
+  - 生存者がいなければ勝者なし (`nobody`)
   - 恋人ペアが揃って生存していたら恋人陣営勝利 (恋狼・恋ハムのペアも同じ)
   - ハムスターが生存していればハムスター勝利
   - 人狼がゼロなら村チーム勝利
@@ -186,7 +190,7 @@ while(today.winner is null){
   install` sets up both — elan through mise, Lean through elan) into
   `web/client/static/jinro/jinro.wasm` (generated, git-ignored); run it before
   `deno task test`, `deno task dev` or `deno task build`. Size breakdown:
-  `lean-engine/SIZE.md` (~123 KB raw, ~35 KB brotli; proofs add nothing).
+  `lean-engine/SIZE.md` (~126 KB raw, ~36 KB brotli; proofs add nothing).
 - `web/client/jinro.ts` instantiates it once and calls `run(request)`: a JSON
   string in, a JSON string out. Strings cross through the JS String Builtins,
   or JS stand-ins where those are missing, so only WasmGC is required. The wire
@@ -197,7 +201,8 @@ while(today.winner is null){
   regenerate it on purpose (see `engine_games.ts`).
 - `web/server/engine_rules.test.ts` plays the rules of `docs/CORE_SPEC.md` one situation at a
   time (the madman as a human, couples, who wins, a failed bite, the execution before the night,
-  the dead learning nothing, the pack's one bite, validation).
+  the dead learning nothing, the pack's one bite, validation, the judgement after the
+  execution, every log open after the game, the due proposal, suicide, the village's minimum).
 - `web/server/engine_protocol.test.ts` checks the exact response text for
   malformed, non-ASCII and other off-path requests against
   `engine_protocol.fixture.json` (recorded from the former Lasm build).
@@ -222,7 +227,11 @@ while(today.winner is null){
   only as SHA-256. No clock on the server: the owner's `go` starts the game,
   then ends each day with the actions submitted so far. House rules the
   engine leaves open are room `options` (`firstDivine`: `free` / `random`,
-  `consecutiveGuard`), applied in `room.ts`. Pages (`/play`,
+  `consecutiveGuard`), applied in `room.ts`; the room also publishes the votes when the rule
+  is a public vote, tells the wolves who their pack is, and keeps teams to itself until the
+  game is over (the engine has no rule options and rolls no dice). On day 1 it picks each
+  lover's partner at random, as a submission they may change but not withdraw; it does not
+  offer `suicide` to players. Pages (`/play`,
   `/play/owner`, `/play/join`, `/play/me`) carry ids and keys in the URL
   fragment and poll; a player's page shows only their own view and gives the
   agent instructions (`play/instructions.ts`) to copy. The pages need the API

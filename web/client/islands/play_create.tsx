@@ -192,13 +192,16 @@ export const PlayCreate = clientEntry(
             <div mix={rowStyle}>
               <button
                 type="button"
-                disabled={busy || roles.length === 0}
+                disabled={busy || roles.length < 3 || !roles.includes("wolf")}
                 mix={[primaryButtonStyle, on("click", create)]}
               >
                 {roles.length} 人の部屋を作る
               </button>
               <span mix={mutedStyle}>{rolesSummary(roles)}</span>
             </div>
+            {(roles.length < 3 || !roles.includes("wolf")) && (
+              <p mix={mutedStyle}>3 人以上で、人狼が 1 人以上必要です。</p>
+            )}
             {error && <p mix={errorStyle}>{error}</p>}
           </section>
 

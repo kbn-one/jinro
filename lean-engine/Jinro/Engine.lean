@@ -17,6 +17,8 @@ abbrev Cid := Nat
 
 inductive Team where
   | villagers | wolves | lovers | hamsters
+  /-- Not a team anyone is on: the "winner" of a game that ends with nobody alive. -/
+  | nobody
   deriving BEq, DecidableEq, Repr, Inhabited
 
 inductive RoleType where
@@ -28,6 +30,9 @@ inductive ActionType where
   | hamsterCurse
   /-- A vote of an earlier round, kept for the record only: it is never counted. -/
   | prevote
+  /-- Leaving the game by one's own hand: open to anyone alive, any day (a player who drops
+      out). Also the cause of that death, which is announced as such. -/
+  | suicide
   deriving BEq, DecidableEq, Repr, Inhabited
 
 inductive CauseOfDeath where
@@ -140,6 +145,7 @@ def canDoAction (r : RoleType) (a : ActionType) (day : Nat) : Bool :=
   | .bite, .wolf => day ≥ 1
   | .love, .lover | .love, .bitch => day == 1
   | .fakeLove, .bitch => day == 1
+  | .suicide, _ => true
   | _, _ => false
 
 /-! ## Life and death (derived from public logs) -/
@@ -189,17 +195,24 @@ def partnershipOfLog (l : Log) : Option (Cid × Cid) :=
     if rs.contains a && rs.contains t then some (a, t) else none
   | _, _, _, _, _ => none
 
-def partnerInLogs (logs : Array Log) (id : Cid) : Option Cid :=
-  logs.findSome? fun l =>
-    match partnershipOfLog l with
-    | some (a, t) => if a == id then some t else if t == id then some a else none
-    | none => none
+def bondsLog (l : Log) (a b : Cid) : Bool :=
+  match partnershipOfLog l with
+  | some (x, y) => (x == a && y == b) || (x == b && y == a)
+  | none => false
 
-/-- Partner of `id`: today's logs first, then past days in order. -/
-def partnerOf (v : Village) (dayLogs : Array Log) (id : Cid) : Option Cid :=
-  match partnerInLogs dayLogs id with
-  | some p => some p
-  | none => v.days.findSome? (partnerInLogs ·.logs id)
+/-- `a` and `b` are bound to each other: one of them proposed to the other, today (`dayLogs`)
+    or before. Every proposal binds, however many there are and in whatever order they came:
+    someone proposed to twice is bound to both, and a lover who is proposed to is bound to that
+    one and to their own choice. -/
+def bonded (v : Village) (dayLogs : Array Log) (a b : Cid) : Bool :=
+  dayLogs.any (bondsLog · a b) || v.days.any fun d => d.logs.any (bondsLog · a b)
+
+/-- `c` is in some proposal, as the one who proposed or the one proposed to. -/
+def hasBond (v : Village) (c : Cid) : Bool :=
+  v.days.any fun d => d.logs.any fun l =>
+    match partnershipOfLog l with
+    | some (x, y) => x == c || y == c
+    | none => false
 
 /-! ## Available actions -/
 
@@ -211,13 +224,15 @@ def availableActions (v : Village) (id : Cid) (day : Nat) : Array AvailableActio
     let pushIf (out : Array AvailableAction) (a : ActionType) (targets : Array Cid) :=
       if canDoAction r a day then out.push ⟨a, targets⟩ else out
     let out := pushIf #[] .vote (aliveIdsExcept v id)
-    match r with
-    | .seer => pushIf out .divine (aliveIdsExcept v id)
-    | .bodyguard => pushIf out .guard (aliveIdsExcept v id)
-    | .wolf => pushIf out .bite (aliveNonWolfIds v)
-    | .lover => pushIf out .love (aliveIdsExcept v id)
-    | .bitch => pushIf (pushIf out .love (aliveIdsExcept v id)) .fakeLove (aliveIdsExcept v id)
-    | _ => out
+    let out := match r with
+      | .seer => pushIf out .divine (aliveIdsExcept v id)
+      | .bodyguard => pushIf out .guard (aliveIdsExcept v id)
+      | .wolf => pushIf out .bite (aliveNonWolfIds v)
+      | .lover => pushIf out .love (aliveIdsExcept v id)
+      | .bitch => pushIf (pushIf out .love (aliveIdsExcept v id)) .fakeLove (aliveIdsExcept v id)
+      | _ => out
+    -- Suicide has one target: oneself.
+    pushIf out .suicide #[id]
 
 /-! ## Day resolution -/
 
@@ -358,10 +373,11 @@ def notifyExecution (v : Village) (st : DayState) (executed : Cid) : DayState :=
       st.addLog (privateLog c .medium (some executed) res)
     else st
 
-/-- Partners follow each other in death: the one who loved and the one who was loved alike. -/
+/-- Those bound to each other die together, whoever proposed. Through the death chain this
+    reaches everyone tied to the dead by any string of proposals. -/
 def notifyDeath (v : Village) (st : DayState) (dead : Cid) : DayState :=
   (creatureIds v).foldl (init := st) fun st c =>
-    if isAlive v c && !st.isDying c && partnerOf v st.logs c == some dead then
+    if isAlive v c && !st.isDying c && bonded v st.logs c dead then
       st.addDeath c .loversSuicide
     else st
 
@@ -398,24 +414,97 @@ def isLiveAction (v : Village) (a : Action) : Bool :=
 def liveActions (v : Village) (submitted : Array Action) : Array Action :=
   submitted.filter (isLiveAction v)
 
-/-- Resolve one full cycle and append it to the village. In order: the proposals; the vote and
-    the execution (with whoever dies along); then the night, for those still there — divining,
-    guarding, the bite — and the deaths that follow from it. -/
-def processDay (v : Village) (submitted : Array Action) : Village × DayResult :=
-  let actions := liveActions v submitted
-  let st := actions.foldl (resolveLove v) {}
-  let voted := computeVoteDeath actions v.roles.size
+/-! ## Victory -/
+
+/-- `c` is alive and so is someone bound to it. -/
+def inLivingCouple (v : Village) (c : Cid) : Bool :=
+  isAlive v c && (creatureIds v).any fun p => isAlive v p && bonded v #[] c p
+
+def coupleAlive (v : Village) : Bool :=
+  (creatureIds v).any (inLivingCouple v)
+
+def hamsterAlive (v : Village) : Bool :=
+  (creatureIds v).any fun c => v.roles[c]? == some .hamster && isAlive v c
+
+/-- Living wolves and living humans. The count is by species, not by team: wolves are the `wolf`
+    role only; everyone else but the hamster is a human (madman, lover and bitch included); the
+    hamster is on neither side.
+
+    A wolf in a living couple has left the pack: while any other wolf is alive it is on neither
+    side. Once it is the only kind of wolf left, it counts as a wolf again. -/
+def headCount (v : Village) : Nat × Nat :=
+  let alive := aliveIds v
+  let wolves := alive.filter (isWolf v)
+  let pack := wolves.filter (!inLivingCouple v ·)
+  let humans := alive.filter fun c =>
+    match v.roles[c]? with
+    | some RoleType.wolf | some RoleType.hamster | none => false
+    | some _ => true
+  (if pack.isEmpty then wolves.size else pack.size, humans.size)
+
+/-- The game ends when no wolf is left, or when the wolves (`headCount`) are as many as the
+    humans. -/
+def gameOver (v : Village) : Bool :=
+  let (wolves, humans) := headCount v
+  wolves == 0 || wolves ≥ humans
+
+/-- Who wins once the game is over: nobody if nobody is left alive (a chain of couples can take
+    everyone in one night); otherwise a living couple first, then a living hamster, then the
+    village if no wolf is left, the wolves otherwise. -/
+def winner (v : Village) : Option Team :=
+  if !gameOver v then none
+  else if (aliveIds v).isEmpty then some .nobody
+  else if coupleAlive v then some .lovers
+  else if hamsterAlive v then some .hamsters
+  else if (headCount v).1 == 0 then some .villagers
+  else some .wolves
+
+/-- The team a creature plays for: whoever has a partner is with the lovers, whatever the role. -/
+def teamIn (v : Village) (c : Cid) (r : RoleType) : Team :=
+  if hasBond v c then .lovers else teamOf r
+
+/-- One day's outcome for the living's actions. In order: the suicides; the proposals; the vote and the
+    execution (with whoever dies along); then, unless that decided the game (`gameOver`), the
+    night, for those still there — divining, guarding, the bite — and the deaths that follow
+    from it. The game is judged twice a day: after the execution and after the night. -/
+def resolveDay (v : Village) (submitted : Array Action) : DayResult :=
+  -- Those who leave by their own hand go first, and whoever dies with them; nothing else they
+  -- gave counts, and nobody can vote them out any more.
+  let left := resolveDeathChain v (submitted.foldl (init := {}) fun st a =>
+    match a.actionType, a.actor with
+    | .suicide, some c => st.addDeath c .suicide
+    | _, _ => st)
+  let actions := submitted.filter fun a =>
+    match a.actor with
+    | some c => !left.isDying c
+    | none => true
+  let st := resolveDeathChain v (actions.foldl (resolveLove v) left)
+  let ballots := actions.filter fun a =>
+    match a.target with
+    | some t => !st.isDying t
+    | none => true
+  let voted := computeVoteDeath ballots v.roles.size
+  let tied := tiedVote ballots v.roles.size
   let gone := match voted with
     | some t => notifyExecution v (resolveDeathChain v (st.addDeath t .vote)) t
     | none => st
-  let night := actions.filter fun a =>
-    match a.actor with
-    | some c => !gone.isDying c
-    | none => true
-  let st := resolveBite v night gone (night.foldl (resolveNight v) gone)
-  let st := publishDeaths (resolveDeathChain v st)
-  ({ v with days := v.days.push ⟨actions, st.logs⟩ },
-    ⟨voted, tiedVote actions v.roles.size, tiedBite v night, st.deaths, st.logs⟩)
+  let dusk := publishDeaths gone
+  if gameOver { v with days := v.days.push ⟨submitted, dusk.logs⟩ } then
+    ⟨voted, tied, #[], dusk.deaths, dusk.logs⟩
+  else
+    let night := actions.filter fun a =>
+      match a.actor with
+      | some c => !gone.isDying c
+      | none => true
+    let st := resolveBite v night gone (night.foldl (resolveNight v) gone)
+    let st := publishDeaths (resolveDeathChain v st)
+    ⟨voted, tied, tiedBite v night, st.deaths, st.logs⟩
+
+/-- Resolve one full cycle (`resolveDay`) and append it to the village. -/
+def processDay (v : Village) (submitted : Array Action) : Village × DayResult :=
+  let actions := liveActions v submitted
+  let r := resolveDay v actions
+  ({ v with days := v.days.push ⟨actions, r.logs⟩ }, r)
 
 /-! ## Validation -/
 
@@ -427,6 +516,9 @@ inductive ActionError where
   | badTarget
   /-- The same actor gave the same action twice. -/
   | duplicate
+  /-- An action the actor must give today is missing (a lover's or a bitch's proposal on
+      day 1). -/
+  | required
   deriving BEq, DecidableEq, Repr, Inhabited
 
 /-- The action whose `availableActions` entry decides whether `a` is allowed: a prevote is held
@@ -470,70 +562,33 @@ def firstInvalid (v : Village) (submitted : Array Action) : Option (Action × Ac
     if (live.extract 0 i).any (clashes a) then some (a, .duplicate)
     else (actionError v a).map (a, ·)
 
+/-- `c` must propose today: a living lover or bitch on day 1, with someone to propose to. -/
+def mustLove (v : Village) (c : Cid) : Bool :=
+  (availableActions v c v.days.size).any fun av => av.actionType == .love && !av.targets.isEmpty
+
+/-- A proposal that is due and was not given (leaving the game excuses it), as the action that
+    is missing. -/
+def firstMissing (v : Village) (submitted : Array Action) : Option (Action × ActionError) :=
+  (creatureIds v).findSome? fun c =>
+    let gave (t : ActionType) := submitted.any fun a => a.actor == some c && a.actionType == t
+    if mustLove v c && !gave .love && !gave .suicide then some (⟨some c, .love, none⟩, .required)
+    else none
+
 /-- `processDay`, after checking the actions: nothing is processed unless all of them are valid. -/
 def processDayChecked (v : Village) (submitted : Array Action) :
     Except (Action × ActionError) (Village × DayResult) :=
-  match firstInvalid v submitted with
+  match (firstInvalid v submitted).or (firstMissing v submitted) with
   | some e => .error e
   | none => .ok (processDay v submitted)
 
-/-! ## Victory -/
-
-/-- `c` and its partner are both alive. -/
-def inLivingCouple (v : Village) (c : Cid) : Bool :=
-  isAlive v c &&
-    match partnerOf v #[] c with
-    | some p => isAlive v p && partnerOf v #[] p == some c
-    | none => false
-
-def coupleAlive (v : Village) : Bool :=
-  (creatureIds v).any (inLivingCouple v)
-
-def hamsterAlive (v : Village) : Bool :=
-  (creatureIds v).any fun c => v.roles[c]? == some .hamster && isAlive v c
-
-/-- Living wolves and living humans. The count is by species, not by team: wolves are the `wolf`
-    role only; everyone else but the hamster is a human (madman, lover and bitch included); the
-    hamster is on neither side.
-
-    A wolf in a living couple has left the pack: while any other wolf is alive it is on neither
-    side. Once it is the only kind of wolf left, it counts as a wolf again. -/
-def headCount (v : Village) : Nat × Nat :=
-  let alive := aliveIds v
-  let wolves := alive.filter (isWolf v)
-  let pack := wolves.filter (!inLivingCouple v ·)
-  let humans := alive.filter fun c =>
-    match v.roles[c]? with
-    | some RoleType.wolf | some RoleType.hamster | none => false
-    | some _ => true
-  (if pack.isEmpty then wolves.size else pack.size, humans.size)
-
-/-- The game ends when no wolf is left, or when the wolves (`headCount`) are as many as the
-    humans. -/
-def gameOver (v : Village) : Bool :=
-  let (wolves, humans) := headCount v
-  wolves == 0 || wolves ≥ humans
-
-/-- Who wins once the game is over: a living couple first, then a living hamster, then the
-    village if no wolf is left, the wolves otherwise. -/
-def winner (v : Village) : Option Team :=
-  if !gameOver v then none
-  else if coupleAlive v then some .lovers
-  else if hamsterAlive v then some .hamsters
-  else if (headCount v).1 == 0 then some .villagers
-  else some .wolves
-
-/-- The team a creature plays for: whoever has a partner is with the lovers, whatever the role. -/
-def teamIn (v : Village) (c : Cid) (r : RoleType) : Team :=
-  if (partnerOf v #[] c).isSome then .lovers else teamOf r
-
 /-! ## Views -/
 
+/-- Once the game is over, every log is open to everyone. -/
 def canSee (l : Log) (viewer : Cid) (gameOver : Bool) : Bool :=
   match l.receivers with
   | .all => true
   | .afterall => gameOver
-  | .only rs => rs.contains viewer
+  | .only rs => gameOver || rs.contains viewer
 
 def isPrivate (l : Log) : Bool :=
   match l.receivers with
@@ -565,7 +620,25 @@ def buildToday (v : Village) : Today :=
         causeOfDeath := causeOfDeath v c
         visibleLogs := visibleLogs v c w.isSome } }
 
+inductive VillageError where
+  /-- Fewer than three creatures. -/
+  | tooFew
+  | noWolf
+  deriving BEq, DecidableEq, Repr, Inhabited
+
+/-- A village needs at least three creatures, one of them a wolf. -/
+def villageError (roles : Array RoleType) : Option VillageError :=
+  if roles.size < 3 then some .tooFew
+  else if !roles.contains .wolf then some .noWolf
+  else none
+
 def createVillage (roles : Array RoleType) : Village :=
   ⟨roles, #[]⟩
+
+/-- `createVillage`, after checking the roles. -/
+def createVillageChecked (roles : Array RoleType) : Except VillageError Village :=
+  match villageError roles with
+  | some e => .error e
+  | none => .ok (createVillage roles)
 
 end Jinro

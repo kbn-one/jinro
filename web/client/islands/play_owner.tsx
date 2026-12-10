@@ -14,7 +14,7 @@ import {
   PHASE_LABEL,
   ROLE_LABEL,
   rolesSummary,
-  TEAM_LABEL,
+  winnerLabel,
 } from "../play/labels.ts";
 import { copy, poll } from "../play/poll.ts";
 import {
@@ -101,7 +101,7 @@ export const PlayOwner = clientEntry(
               部屋 {v.roomId}{" "}
               <span mix={badgeStyle}>
                 {v.phase === "over"
-                  ? `${TEAM_LABEL[v.winner!]}陣営の勝ち`
+                  ? winnerLabel(v.winner!)
                   : PHASE_LABEL[v.phase]}
               </span>
             </h2>

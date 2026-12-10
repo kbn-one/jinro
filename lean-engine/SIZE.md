@@ -4,14 +4,14 @@
 
 `deno task wasm` compiles `Jinro.Wire.run` (the rules and the JSON protocol, `Lean.Json`
 included) with `WasmGC/Emit.lean`; the shipped file has its debug names stripped.
-Compressed sizes: gzip -9, brotli quality 11. The table was measured again on 2026-12-08, after
-the rules grew (ties, validation, the order of the day, …: about 8 KB raw); the breakdown below it is
+Compressed sizes: gzip -9, brotli quality 11. The table was measured again on 2026-12-09, after
+the rules grew (ties, validation, the order of the day, …: about 10 KB raw); the breakdown below it is
 from before that.
 
 | Build | raw (B) | gzip (B) | brotli (B) |
 | --- | ---: | ---: | ---: |
-| `web/client/static/jinro/jinro.wasm` (what ships) | 122,648 | 46,204 | 34,789 |
-| the same with debug names (`lean-engine/.lake/jinro.wasm`) | 202,180 | 74,342 | 51,857 |
+| `web/client/static/jinro/jinro.wasm` (what ships) | 126,425 | 47,532 | 35,577 |
+| the same with debug names (`lean-engine/.lake/jinro.wasm`) | 208,752 | 76,411 | 53,594 |
 | the Lasm build it replaced (below) | 839,559 | 200,730 | 158,444 |
 
 Where its ~109 KB of code goes (measured from the function bodies, 2026-11-23):
@@ -44,7 +44,7 @@ differences. Compressed sizes: gzip -9, brotli quality 11.
 | V2 V1 + `Lean.Data.Json` (parse + compress) | 733,129 | 180,419 | 142,512 |
 | V3 V1 + `Jinro.Engine` (no JSON) | 654,343 | 165,345 | 131,423 |
 | V4 engine + JSON protocol (`Jinro.Wire`), no proofs | 839,363 | 200,720 | 158,439 |
-| V5 V4 + `Jinro.Proofs`, 14 theorems (what ships) | 839,559 | 200,730 | 158,444 |
+| V5 V4 + `Jinro.Proofs`, 14 theorems (what ships) | 126,425 | 47,532 | 35,577 |
 | V6 V4 + `Jinro.Proofs`, 1 theorem | 839,559 | 200,730 | 158,444 |
 | The former Rust engine (same protocol, for comparison) | 193,262 | 70,363 | 57,959 |
 

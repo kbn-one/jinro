@@ -124,7 +124,11 @@ Deno.test("who wins: a surviving couple, then a surviving hamster, then the head
     "lovers",
   );
   // No couple: the hamster takes it.
-  assertEquals(play(roles, [], votes).today.winner, "hamsters");
+  assertEquals(
+    play(["wolf", "villager", "villager", "hamster", "villager"], [], votes)
+      .today.winner,
+    "hamsters",
+  );
   // The hamster is not counted: 1 wolf, 1 human and a hamster is over (for the hamster).
   assertEquals(play(["wolf", "villager", "hamster"]).today.winner, "hamsters");
   // The lover and the bitch are humans in the count: 1 wolf, 2 of them — not over.
@@ -202,6 +206,160 @@ Deno.test("the execution comes first: the bite on the executed fails, the execut
   assert(!h.last.some((l) => l.actionType === "bite"));
   // Divining the executed works as on anyone else.
   assertEquals(find(h.seen(2), "divine", "wolf")?.target, "c1");
+});
+
+Deno.test("the game is judged after the execution: once decided, there is no night", () => {
+  // The last wolf is executed: the day ends there, and the seer's divination never happens.
+  const g = play(["wolf", "seer", "hamster", "villager", "villager"], [], [
+    [2, "vote", 1],
+    [3, "vote", 1],
+    [4, "vote", 1],
+    [2, "divine", 3],
+  ]);
+  assertEquals(g.deads, ["c1"]);
+  assert(!g.last.some((l) => l.actionType === "divine"));
+  assertEquals(g.today.winner, "hamsters");
+  // Two wolves, three humans; a human is executed: 2 against 2, the wolves have it, and the
+  // couple is not bitten apart that night.
+  const h = play(["wolf", "wolf", "lover", "villager", "villager"], [], [
+    [3, "love", 4],
+    [1, "vote", 5],
+    [2, "vote", 5],
+    [1, "bite", 4],
+    [2, "bite", 4],
+  ]);
+  assertEquals(h.deads, ["c5"]);
+  assertEquals(h.today.winner, "lovers");
+  // Not decided by the execution: the night happens.
+  const n = play(["wolf", ...Array<RoleType>(5).fill("villager")], [], [
+    [2, "vote", 3],
+    [4, "vote", 3],
+    [1, "bite", 5],
+  ]);
+  assertEquals(n.deads.sort(), ["c3", "c5"]);
+});
+
+Deno.test("once the game is over, every log is open to everyone", () => {
+  const g = play(["wolf", "seer", "villager", "villager"], [[2, "divine", 1]], [
+    [2, "vote", 1],
+    [3, "vote", 1],
+  ]);
+  assertEquals(g.today.winner, "villagers");
+  assertEquals(find(g.seen(3), "divine", "wolf")?.actor, "c2");
+});
+
+Deno.test("a proposal is due on day 1; anyone may leave the game", () => {
+  // c1 wolf, c2 lover, c3 villager, c4 villager, c5 medium, c6 villager
+  const roles: RoleType[] = [
+    "wolf",
+    "lover",
+    "villager",
+    "villager",
+    "medium",
+    "villager",
+  ];
+  assertThrows(
+    () => play(roles, [], [[3, "vote", 1]]),
+    Error,
+    "invalid action: love by c2: it is required today",
+  );
+  // Leaving on day 0: announced as a suicide, and a proposal is no longer due from the dead.
+  const g = play(roles, [[2, "suicide", 2]], []);
+  assertEquals(g.deads, []);
+  assertEquals(
+    find(g.village.days[0].logs, "suicide", "dead")?.receivers.tag,
+    "all",
+  );
+  assertEquals(g.today.creatureStatuses[1].causeOfDeath, "found-dead");
+  // Whoever leaves takes their partner along; their vote does not count, and votes for them
+  // are lost — c4 is executed with one vote, though c3 had two.
+  const h = play(roles, [], [
+    [2, "love", 3],
+    [3, "suicide", 3],
+    [3, "vote", 4],
+    [1, "vote", 4],
+    [4, "vote", 3],
+    [6, "vote", 3],
+  ]);
+  assertEquals(h.deads.sort(), ["c2", "c3", "c4"]);
+  assertEquals(find(h.seen(5), "medium", "non-wolf")?.target, "c4");
+  // Only oneself.
+  assertThrows(
+    () => play(roles, [[1, "suicide", 2]]),
+    Error,
+    "that is not one of its targets",
+  );
+});
+
+Deno.test("every proposal binds, in any order: those tied together die together", () => {
+  // c1 wolf, c2 lover, c3 lover, c4 villager (proposed to by both), c5..c8 villagers
+  const roles: RoleType[] = [
+    "wolf",
+    "lover",
+    "lover",
+    ...Array<RoleType>(5).fill("villager"),
+  ];
+  // Whichever of the three dies, and whichever proposal came first, all three go.
+  for (
+    const loves of [[[2, "love", 4], [3, "love", 4]], [[3, "love", 4], [
+      2,
+      "love",
+      4,
+    ]]] as Act[][]
+  ) {
+    for (const bitten of [2, 3, 4]) {
+      const g = play(roles, [], [...loves, [1, "bite", bitten]]);
+      assertEquals(g.deads.sort(), ["c2", "c3", "c4"]);
+    }
+  }
+  // A chain: c2 proposes to c3, c3 to c4. The ends are tied through the middle.
+  for (const bitten of [2, 3, 4]) {
+    const g = play(roles, [], [[2, "love", 3], [3, "love", 4], [
+      1,
+      "bite",
+      bitten,
+    ]]);
+    assertEquals(g.deads.sort(), ["c2", "c3", "c4"]);
+  }
+  // Two separate couples stay separate, and one of them alive at the end is enough.
+  const g = play(roles, [], [
+    [2, "love", 4],
+    [3, "love", 5],
+    [1, "bite", 5],
+    [6, "vote", 1],
+    [7, "vote", 1],
+    [8, "vote", 1],
+  ]);
+  // The wolf is executed first: the game is over before the night, both couples alive.
+  assertEquals(g.deads, ["c1"]);
+  assertEquals(g.today.winner, "lovers");
+  const h = play(roles, [], [[2, "love", 4], [3, "love", 5], [1, "bite", 5]]);
+  assertEquals(h.deads.sort(), ["c3", "c5"]);
+  assert(h.alive(2) && h.alive(4));
+});
+
+Deno.test("a chain of couples can take everyone in one night; then nobody wins", () => {
+  // c1 wolf, c2 lover (loves the wolf), c3 lover (loves c2); the wolf bites its own partner.
+  const g = play(["wolf", "lover", "lover"], [], [
+    [2, "love", 1],
+    [3, "love", 2],
+    [1, "bite", 2],
+  ]);
+  assertEquals(g.deads.sort(), ["c1", "c2", "c3"]);
+  assertEquals(g.today.winner, "nobody");
+});
+
+Deno.test("a village needs three creatures and a wolf", () => {
+  assertThrows(
+    () => play(["wolf", "villager"]),
+    Error,
+    "invalid village: it needs at least 3 creatures",
+  );
+  assertThrows(
+    () => play(["seer", "villager", "villager"]),
+    Error,
+    "invalid village: it needs a wolf",
+  );
 });
 
 Deno.test("the dead learn nothing", () => {
