@@ -195,17 +195,24 @@ def partnershipOfLog (l : Log) : Option (Cid × Cid) :=
     if rs.contains a && rs.contains t then some (a, t) else none
   | _, _, _, _, _ => none
 
-def partnerInLogs (logs : Array Log) (id : Cid) : Option Cid :=
-  logs.findSome? fun l =>
-    match partnershipOfLog l with
-    | some (a, t) => if a == id then some t else if t == id then some a else none
-    | none => none
+def bondsLog (l : Log) (a b : Cid) : Bool :=
+  match partnershipOfLog l with
+  | some (x, y) => (x == a && y == b) || (x == b && y == a)
+  | none => false
 
-/-- Partner of `id`: today's logs first, then past days in order. -/
-def partnerOf (v : Village) (dayLogs : Array Log) (id : Cid) : Option Cid :=
-  match partnerInLogs dayLogs id with
-  | some p => some p
-  | none => v.days.findSome? (partnerInLogs ·.logs id)
+/-- `a` and `b` are bound to each other: one of them proposed to the other, today (`dayLogs`)
+    or before. Every proposal binds, however many there are and in whatever order they came:
+    someone proposed to twice is bound to both, and a lover who is proposed to is bound to that
+    one and to their own choice. -/
+def bonded (v : Village) (dayLogs : Array Log) (a b : Cid) : Bool :=
+  dayLogs.any (bondsLog · a b) || v.days.any fun d => d.logs.any (bondsLog · a b)
+
+/-- `c` is in some proposal, as the one who proposed or the one proposed to. -/
+def hasBond (v : Village) (c : Cid) : Bool :=
+  v.days.any fun d => d.logs.any fun l =>
+    match partnershipOfLog l with
+    | some (x, y) => x == c || y == c
+    | none => false
 
 /-! ## Available actions -/
 
@@ -366,10 +373,11 @@ def notifyExecution (v : Village) (st : DayState) (executed : Cid) : DayState :=
       st.addLog (privateLog c .medium (some executed) res)
     else st
 
-/-- Partners follow each other in death: the one who loved and the one who was loved alike. -/
+/-- Those bound to each other die together, whoever proposed. Through the death chain this
+    reaches everyone tied to the dead by any string of proposals. -/
 def notifyDeath (v : Village) (st : DayState) (dead : Cid) : DayState :=
   (creatureIds v).foldl (init := st) fun st c =>
-    if isAlive v c && !st.isDying c && partnerOf v st.logs c == some dead then
+    if isAlive v c && !st.isDying c && bonded v st.logs c dead then
       st.addDeath c .loversSuicide
     else st
 
@@ -408,12 +416,9 @@ def liveActions (v : Village) (submitted : Array Action) : Array Action :=
 
 /-! ## Victory -/
 
-/-- `c` and its partner are both alive. -/
+/-- `c` is alive and so is someone bound to it. -/
 def inLivingCouple (v : Village) (c : Cid) : Bool :=
-  isAlive v c &&
-    match partnerOf v #[] c with
-    | some p => isAlive v p && partnerOf v #[] p == some c
-    | none => false
+  isAlive v c && (creatureIds v).any fun p => isAlive v p && bonded v #[] c p
 
 def coupleAlive (v : Village) : Bool :=
   (creatureIds v).any (inLivingCouple v)
@@ -456,7 +461,7 @@ def winner (v : Village) : Option Team :=
 
 /-- The team a creature plays for: whoever has a partner is with the lovers, whatever the role. -/
 def teamIn (v : Village) (c : Cid) (r : RoleType) : Team :=
-  if (partnerOf v #[] c).isSome then .lovers else teamOf r
+  if hasBond v c then .lovers else teamOf r
 
 /-- One day's outcome for the living's actions. In order: the suicides; the proposals; the vote and the
     execution (with whoever dies along); then, unless that decided the game (`gameOver`), the
