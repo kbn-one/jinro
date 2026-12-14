@@ -191,6 +191,7 @@ Deno.test("room options: a random first divination, no guarding the same person 
   assertEquals(started.options, {
     firstDivine: "random",
     consecutiveGuard: false,
+    lastCouple: false,
   });
   const view = async (i: number) =>
     (await call(
@@ -322,6 +323,68 @@ Deno.test("a lover's proposal is chosen for them on day 1, and can be changed bu
       l.actionType === "love" && l.target?.playId === other.playId
     ),
   );
+});
+
+Deno.test("room option lastCouple: with two couples and wolves alive, the game plays on", async () => {
+  const roles = ["wolf", "wolf", "lover", "lover", "villager"];
+  for (const lastCouple of [false, true]) {
+    const { roomId, roomKey } = await roomOf(roles, { lastCouple });
+    const players = await seat(roomId, ["A", "B", "C", "D", "E"]);
+    await call("POST", `/${roomId}/go`, roomKey);
+    const view = async (i: number) =>
+      (await call(
+        "GET",
+        `/${roomId}/players/${players[i].playId}`,
+        players[i].playKey,
+      )).body as PlayerView;
+    const act = async (i: number, actions: unknown) => {
+      const r = await call(
+        "PUT",
+        `/${roomId}/players/${players[i].playId}/actions`,
+        players[i].playKey,
+        { actions },
+      );
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+    };
+    const views = await Promise.all(players.map((_, i) => view(i)));
+    const of = (role: string) =>
+      views.flatMap((v, i) => v.you.role === role ? [i] : []);
+    const [w1, w2] = of("wolf"), [l1, l2] = of("lover"), [v] = of("villager");
+    const id = (i: number) => players[i].playId;
+    await call("POST", `/${roomId}/go`, roomKey);
+
+    // Day 1: each lover proposes to a wolf; the villager is executed; the wolves bite l2.
+    // That leaves two wolves against two humans, and two couples.
+    await act(l1, [{ actionType: "love", target: id(w1) }, {
+      actionType: "vote",
+      target: id(v),
+    }]);
+    await act(l2, [{ actionType: "love", target: id(w2) }, {
+      actionType: "vote",
+      target: id(v),
+    }]);
+    for (const w of [w1, w2]) {
+      await act(w, [{ actionType: "bite", target: id(l2) }]);
+    }
+    const day1 = (await call("POST", `/${roomId}/go`, roomKey))
+      .body as OwnerView;
+    const dead = day1.players.filter((p) => p.alive === false).map((p) =>
+      p.name
+    ).sort();
+    if (!lastCouple) {
+      // Decided at dusk: the lovers have it, and there was no night.
+      assertEquals(day1.phase, "over");
+      assertEquals(day1.winner, "lovers");
+      assertEquals(dead, [players[v].name]);
+    } else {
+      // The room played on into the night: l2 was bitten and took w2 along. One couple is
+      // left, so now it is over.
+      assertEquals(dead, [v, l2, w2].map((i) => players[i].name).sort());
+      assertEquals(day1.phase, "over");
+      assertEquals(day1.winner, "lovers");
+      assertEquals(day1.options.lastCouple, true);
+    }
+  }
 });
 
 Deno.test("the lobby: a full room, a taken name, too early a go", async () => {

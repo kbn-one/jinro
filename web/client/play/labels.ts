@@ -70,6 +70,7 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   "fake-love": "偽求婚",
   prevote: "投票 (前の回)",
   suicide: "突然死",
+  continue: "続行",
 };
 
 export const RESULT_LABEL: Record<string, string> = {

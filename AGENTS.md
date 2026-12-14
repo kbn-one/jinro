@@ -190,7 +190,7 @@ while(today.winner is null){
   install` sets up both — elan through mise, Lean through elan) into
   `web/client/static/jinro/jinro.wasm` (generated, git-ignored); run it before
   `deno task test`, `deno task dev` or `deno task build`. Size breakdown:
-  `lean-engine/SIZE.md` (~126 KB raw, ~36 KB brotli; proofs add nothing).
+  `lean-engine/SIZE.md` (~127 KB raw, ~36 KB brotli; proofs add nothing).
 - `web/client/jinro.ts` instantiates it once and calls `run(request)`: a JSON
   string in, a JSON string out. Strings cross through the JS String Builtins,
   or JS stand-ins where those are missing, so only WasmGC is required. The wire
@@ -202,7 +202,7 @@ while(today.winner is null){
 - `web/server/engine_rules.test.ts` plays the rules of `docs/CORE_SPEC.md` one situation at a
   time (the madman as a human, couples, who wins, a failed bite, the execution before the night,
   the dead learning nothing, the pack's one bite, validation, the judgement after the
-  execution, every log open after the game, the due proposal, suicide, the village's minimum).
+  execution, the winner as a report and the game master carrying on, the due proposal, suicide, the village's minimum).
 - `web/server/engine_protocol.test.ts` checks the exact response text for
   malformed, non-ASCII and other off-path requests against
   `engine_protocol.fixture.json` (recorded from the former Lasm build).
@@ -227,9 +227,12 @@ while(today.winner is null){
   only as SHA-256. No clock on the server: the owner's `go` starts the game,
   then ends each day with the actions submitted so far. House rules the
   engine leaves open are room `options` (`firstDivine`: `free` / `random`,
-  `consecutiveGuard`), applied in `room.ts`; the room also publishes the votes when the rule
+  `consecutiveGuard`, `lastCouple`), applied in `room.ts`; the room also publishes the votes when the rule
   is a public vote, tells the wolves who their pack is, and keeps teams to itself until the
-  game is over (the engine has no rule options and rolls no dice). On day 1 it picks each
+  game is over (the engine has no rule options and rolls no dice). The engine's `winner` is a
+  report and its log view is always the in-game one: the room ends the game and then opens
+  every log, or with `lastCouple` plays on (a system `continue`) while a wolf and more than
+  one couple are alive. On day 1 it picks each
   lover's partner at random, as a submission they may change but not withdraw; it does not
   offer `suicide` to players. Pages (`/play`,
   `/play/owner`, `/play/join`, `/play/me`) carry ids and keys in the URL

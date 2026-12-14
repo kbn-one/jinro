@@ -155,6 +155,9 @@ export const JinroDemo = clientEntry(
     const visible = (log: Log): boolean => {
       if (viewer === "god") return true;
       if (viewer === "public") return log.receivers.tag === "all";
+      // The engine gives the in-game view; this demo ends the game when the engine names a
+      // winner, and then every log is open.
+      if (today?.winner) return true;
       const s = today?.creatureStatuses.find((s) => s.id === viewer);
       return s ? s.logIds.includes(log.id) : false;
     };

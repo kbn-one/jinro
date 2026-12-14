@@ -89,17 +89,68 @@ export class GameError extends Error {
 const DEFAULT_OPTIONS: RoomOptions = {
   firstDivine: "free",
   consecutiveGuard: true,
+  lastCouple: false,
 };
 
-export const optionsOf = (room: Room): RoomOptions =>
-  room.options ?? DEFAULT_OPTIONS;
+/** Rooms stored before an option existed take its default. */
+export const optionsOf = (room: Room): RoomOptions => ({
+  ...DEFAULT_OPTIONS,
+  ...room.options,
+});
 
 const creatureOf = (i: number) => `c${i + 1}`;
 const indexOfCreature = (id: string) => Number(id.slice(1)) - 1;
 
+/** Couples (creatures tied together by proposals, as one group each) with someone alive. */
+function livingCouples(game: Game): number {
+  const parent = new Map<string, string>();
+  const find = (c: string): string => {
+    const p = parent.get(c)!;
+    if (p === c) return c;
+    const root = find(p);
+    parent.set(c, root);
+    return root;
+  };
+  for (const d of game.village.days) {
+    for (const l of d.logs) {
+      // A real proposal is the one both ends were told of; a fake one binds nobody.
+      const r = l.receivers;
+      if (
+        l.actionType === "love" && l.actor && l.target && r.tag === "only" &&
+        r.val.includes(l.actor) && r.val.includes(l.target)
+      ) {
+        for (const c of [l.actor, l.target]) {
+          if (!parent.has(c)) parent.set(c, c);
+        }
+        parent.set(find(l.actor), find(l.target));
+      }
+    }
+  }
+  return new Set(
+    game.today.creatureStatuses
+      .filter((s) => parent.has(s.id) && !s.causeOfDeath)
+      .map((s) => find(s.id)),
+  ).size;
+}
+
+/**
+ * The engine judges the game decided, and this room plays on all the same: with the
+ * `lastCouple` option, while a wolf is alive and more than one couple is.
+ */
+function playsOn(room: Room, game: Game): boolean {
+  return !!game.today.winner && optionsOf(room).lastCouple &&
+    game.today.creatureStatuses.some((s) =>
+      s.roleType === "wolf" && !s.causeOfDeath
+    ) && livingCouples(game) > 1;
+}
+
+/** The game has ended. The engine reports who would win; ending the game is the room's call. */
+const ended = (room: Room): boolean =>
+  !!room.game?.today.winner && !playsOn(room, room.game);
+
 export function phaseOf(room: Room): Phase {
   if (!room.game) return "lobby";
-  return room.game.today.winner ? "over" : "playing";
+  return ended(room) ? "over" : "playing";
 }
 
 export function newRoom(
@@ -141,12 +192,16 @@ export function newRoom(
   if (typeof consecutiveGuard !== "boolean") {
     throw new GameError(400, "options.consecutiveGuard must be a boolean");
   }
+  const lastCouple = o.lastCouple ?? DEFAULT_OPTIONS.lastCouple;
+  if (typeof lastCouple !== "boolean") {
+    throw new GameError(400, "options.lastCouple must be a boolean");
+  }
   return {
     roomId: init.roomId,
     keyHash: init.keyHash,
     createdAt: new Date().toISOString(),
     rule: { vote: { tag: rule.vote.tag } },
-    options: { firstDivine, consecutiveGuard },
+    options: { firstDivine, consecutiveGuard, lastCouple },
     roles: roles as RoleType[],
     players: [],
     game: null,
@@ -239,10 +294,21 @@ export function go(
       }
     }
   }
-  const [result, village, today] = engine.processDay(
-    room.game.village,
-    actions,
-  );
+  let [result, village, today] = engine.processDay(room.game.village, actions);
+  if (playsOn(room, { ...room.game, village, today })) {
+    // Decided, but this room plays on: have the day again with its night. (The engine drops
+    // the night of a day whose execution decides the game, unless told to carry on; where the
+    // night had happened anyway, this changes nothing.)
+    [result, village, today] = engine.processDay(room.game.village, [
+      ...actions,
+      { actionType: "continue" },
+    ]);
+  }
+  const game: Game = {
+    village,
+    today,
+    results: [...room.game.results, result],
+  };
   // A proposal is due on day 1 (the engine insists): the room picks a partner at random for
   // every lover and bitch and shows it as already submitted; they may change it.
   const pending: Room["pending"] = {};
@@ -261,7 +327,7 @@ export function go(
   }
   return {
     ...room,
-    game: { village, today, results: [...room.game.results, result] },
+    game,
     pending,
     rev: room.rev + 1,
   };
@@ -377,7 +443,7 @@ export function roomView(room: Room): RoomView {
     rev: room.rev,
   };
   if (game) view.dayNumber = game.today.dayNumber;
-  if (game?.today.winner) view.winner = game.today.winner;
+  if (over) view.winner = game!.today.winner;
   if (game && room.rule.vote.tag === "public") {
     const who = (creature: string | undefined): Target | undefined => {
       const q = creature && room.players[indexOfCreature(creature)];
@@ -419,7 +485,8 @@ export function playerView(room: Room, playId: string): PlayerView {
   if (game) {
     const s = game.today.creatureStatuses[i];
     you.role = s.roleType;
-    if (game.today.winner) you.team = s.team;
+    const over = ended(room);
+    if (over) you.team = s.team;
     if (s.roleType === "wolf") {
       you.pack = game.today.creatureStatuses.flatMap((o, j) =>
         j !== i && o.roleType === "wolf" ? [target(o.id)!] : []
@@ -427,7 +494,7 @@ export function playerView(room: Room, playId: string): PlayerView {
     }
     you.alive = !s.causeOfDeath;
     if (s.causeOfDeath) you.causeOfDeath = s.causeOfDeath;
-    if (!game.today.winner) {
+    if (!over) {
       you.choices = choicesOf(room, i).map((c) => ({
         actionType: c.actionType,
         targets: c.targets.map((t) => target(t)!),
@@ -446,7 +513,10 @@ export function playerView(room: Room, playId: string): PlayerView {
         )
       ),
     );
-    you.logs = s.logIds.flatMap((id) => {
+    // The engine always gives the in-game view; once the room has ended the game, every log
+    // is open to everyone.
+    const ids = over ? [...byId.keys()] : s.logIds;
+    you.logs = ids.flatMap((id) => {
       const hit = byId.get(id);
       if (!hit) return [];
       const [day, l] = hit;

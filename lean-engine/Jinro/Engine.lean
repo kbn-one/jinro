@@ -30,6 +30,9 @@ inductive ActionType where
   | hamsterCurse
   /-- A vote of an earlier round, kept for the record only: it is never counted. -/
   | prevote
+  /-- The game master's word (no actor, no target) that the day goes on into the night although
+      the execution left the game decided. See `resolveDay`. -/
+  | carryOn
   /-- Leaving the game by one's own hand: open to anyone alive, any day (a player who drops
       out). Also the cause of that death, which is announced as such. -/
   | suicide
@@ -403,12 +406,17 @@ def publishDeaths (st : DayState) : DayState :=
     (st.addLog ⟨.all, publicDeathAction d.cause, none, some d.creature, some .dead⟩).addLog
       ⟨.afterall, d.cause, none, some d.creature, some .dead⟩
 
+def isCarryOn (a : Action) : Bool :=
+  match a.actionType, a.actor with
+  | .carryOn, none => true
+  | _, _ => false
+
 /-- An action counts only if its actor exists and is alive at the start of the day. The system
-    (no actor) can only vote and bite. -/
+    (no actor) can only vote, bite and carry on. -/
 def isLiveAction (v : Village) (a : Action) : Bool :=
   match a.actor with
   | some c => c < v.roles.size && isAlive v c
-  | none => isVote a || isBite a
+  | none => isVote a || isBite a || isCarryOn a
 
 /-- Dead creatures can neither act nor vote: their actions are dropped first. -/
 def liveActions (v : Village) (submitted : Array Action) : Array Action :=
@@ -466,7 +474,12 @@ def teamIn (v : Village) (c : Cid) (r : RoleType) : Team :=
 /-- One day's outcome for the living's actions. In order: the suicides; the proposals; the vote and the
     execution (with whoever dies along); then, unless that decided the game (`gameOver`), the
     night, for those still there — divining, guarding, the bite — and the deaths that follow
-    from it. The game is judged twice a day: after the execution and after the night. -/
+    from it. The game is judged twice a day: after the execution and after the night.
+
+    The judgement (`winner`) is a report: who would win if the game ended now. Ending it is the
+    game master's call, and a game master may play on — while a wolf is alive — by adding a
+    system `carryOn` to the day, which keeps the night although the execution decided the game.
+    (Without it a decided game has no night; with no wolf left it never has one.) -/
 def resolveDay (v : Village) (submitted : Array Action) : DayResult :=
   -- Those who leave by their own hand go first, and whoever dies with them; nothing else they
   -- gave counts, and nobody can vote them out any more.
@@ -489,7 +502,9 @@ def resolveDay (v : Village) (submitted : Array Action) : DayResult :=
     | some t => notifyExecution v (resolveDeathChain v (st.addDeath t .vote)) t
     | none => st
   let dusk := publishDeaths gone
-  if gameOver { v with days := v.days.push ⟨submitted, dusk.logs⟩ } then
+  let atDusk : Village := { v with days := v.days.push ⟨submitted, dusk.logs⟩ }
+  -- With no wolf left there is no night to have; otherwise the game master may carry on.
+  if gameOver atDusk && ((headCount atDusk).1 == 0 || !submitted.any isCarryOn) then
     ⟨voted, tied, #[], dusk.deaths, dusk.logs⟩
   else
     let night := actions.filter fun a =>
@@ -542,6 +557,7 @@ def actionError (v : Village) (a : Action) : Option ActionError :=
       | some t => if av.targets.contains t then none else some .badTarget
   | none =>
     if v.days.size == 0 then some .notAvailable else
+    if isCarryOn a then (if a.target.isSome then some .badTarget else none) else
     match a.target with
     | none => some .noTarget
     | some t =>
@@ -583,7 +599,8 @@ def processDayChecked (v : Village) (submitted : Array Action) :
 
 /-! ## Views -/
 
-/-- Once the game is over, every log is open to everyone. -/
+/-- What `viewer` may see of a log. With `gameOver` — a game the game master has ended — every
+    log is open to everyone; `buildToday` never assumes that. -/
 def canSee (l : Log) (viewer : Cid) (gameOver : Bool) : Bool :=
   match l.receivers with
   | .all => true
@@ -618,7 +635,9 @@ def buildToday (v : Village) : Today :=
         team := teamIn v c r
         availableActions := availableActions v c day
         causeOfDeath := causeOfDeath v c
-        visibleLogs := visibleLogs v c w.isSome } }
+        -- Always the in-game view: when the game is really over is the game master's to say,
+        -- and opening every log then is its part.
+        visibleLogs := visibleLogs v c false } }
 
 inductive VillageError where
   /-- Fewer than three creatures. -/

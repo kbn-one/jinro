@@ -31,6 +31,12 @@ export interface RoomOptions {
   firstDivine: "free" | "random";
   /** Whether a bodyguard may guard the same person two nights running. */
   consecutiveGuard: boolean;
+  /**
+   * Play on until one couple is left: when the wolves have the numbers but more than one couple
+   * is alive, the game goes on (the wolves keep biting) instead of ending for the lovers. With
+   * no wolf left the game always ends.
+   */
+  lastCouple: boolean;
 }
 
 /** `POST /api/rooms` */
@@ -38,7 +44,7 @@ export interface CreateRoomRequest {
   /** The roles to deal, one per player; the room starts when this many have joined. */
   roles: RoleType[];
   rule?: Rule;
-  /** Defaults: `{ firstDivine: "free", consecutiveGuard: true }`. */
+  /** Defaults: `{ firstDivine: "free", consecutiveGuard: true, lastCouple: false }`. */
   options?: Partial<RoomOptions>;
 }
 export interface CreateRoomResponse {

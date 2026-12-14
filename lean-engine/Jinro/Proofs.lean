@@ -10,12 +10,12 @@ nothing at run time.
 
 namespace Jinro
 
-/-- What `liveActions` lets through: an action of a living creature, or a vote or bite of the
-    system. -/
+/-- What `liveActions` lets through: an action of a living creature, or a vote, a bite or a
+    "carry on" of the system. -/
 def Admissible (v : Village) (a : Action) : Prop :=
   match a.actor with
   | some c => c < v.roles.size ∧ isAlive v c = true
-  | none => (isVote a || isBite a) = true
+  | none => (isVote a || isBite a || isCarryOn a) = true
 
 /-- Every action `liveActions` keeps has an actor that exists and is alive, or is a system vote or
     bite. -/

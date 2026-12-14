@@ -239,13 +239,62 @@ Deno.test("the game is judged after the execution: once decided, there is no nig
   assertEquals(n.deads.sort(), ["c3", "c5"]);
 });
 
-Deno.test("once the game is over, every log is open to everyone", () => {
+Deno.test("the winner is a report: the view stays in-game, and the game master may carry on", () => {
+  // Opening the logs at the end is the game master's part: the engine's view does not change.
   const g = play(["wolf", "seer", "villager", "villager"], [[2, "divine", 1]], [
     [2, "vote", 1],
     [3, "vote", 1],
   ]);
   assertEquals(g.today.winner, "villagers");
-  assertEquals(find(g.seen(3), "divine", "wolf")?.actor, "c2");
+  assert(!g.seen(3).some((l) => l.actionType === "divine"));
+
+  // c1, c2 wolves, c3 lover, c4 villager (loved), c5 villager. c5 is executed: 2 against 2.
+  const roles: RoleType[] = ["wolf", "wolf", "lover", "villager", "villager"];
+  const [created] = engine.createVillage(
+    roles.map((roleType) => ({ roleType, opts: [] })),
+    { vote: { tag: "public" } },
+  );
+  const day1 = engine.processDay(created, [])[1];
+  const actions = [
+    { actor: "c3", actionType: "love", target: "c4" },
+    { actor: "c1", actionType: "vote", target: "c5" },
+    { actor: "c2", actionType: "vote", target: "c5" },
+    { actor: "c1", actionType: "bite", target: "c3" },
+    { actor: "c2", actionType: "bite", target: "c3" },
+  ] as const;
+  // Decided at dusk, for the couple: no night.
+  const [stopped, , today] = engine.processDay(day1, [...actions]);
+  assertEquals(stopped.deads, ["c5"]);
+  assertEquals(today.winner, "lovers");
+  // The game master carries on: the night happens, and the judgement after it is another.
+  const [went, next, after] = engine.processDay(day1, [
+    ...actions,
+    { actionType: "continue" },
+  ]);
+  assertEquals(went.deads.sort(), ["c3", "c4", "c5"]);
+  assertEquals(after.winner, "wolves");
+  assertEquals(next.days.at(-1)!.actions.at(-1), { actionType: "continue" });
+
+  // With no wolf left there is no night to have, whatever the game master says.
+  const [created2] = engine.createVillage(
+    (["wolf", "seer", "hamster", "villager", "villager"] as const).map((
+      roleType,
+    ) => ({ roleType, opts: [] })),
+    { vote: { tag: "public" } },
+  );
+  const [end] = engine.processDay(engine.processDay(created2, [])[1], [
+    { actor: "c2", actionType: "vote", target: "c1" },
+    { actor: "c4", actionType: "vote", target: "c1" },
+    { actor: "c2", actionType: "divine", target: "c3" },
+    { actionType: "continue" },
+  ]);
+  assertEquals(end.deads, ["c1"]);
+  // Only the system may say it, and it takes no target.
+  assertThrows(
+    () => engine.processDay(day1, [{ actionType: "continue", target: "c1" }]),
+    Error,
+    "invalid action: continue by the system on c1",
+  );
 });
 
 Deno.test("a proposal is due on day 1; anyone may leave the game", () => {

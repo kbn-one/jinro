@@ -48,7 +48,7 @@ def actionStr : ActionType → String
   | .vote => "vote" | .unknown => "unknown" | .bite => "bite" | .divine => "divine"
   | .medium => "medium" | .guard => "guard" | .hamsterCurse => "hamster-curse" | .love => "love"
   | .loversSuicide => "lovers-suicide" | .fakeLove => "fake-love" | .prevote => "prevote"
-  | .suicide => "suicide"
+  | .suicide => "suicide" | .carryOn => "continue"
 
 def actionOf : String → M ActionType
   | "vote" => pure .vote | "unknown" => pure .unknown | "bite" => pure .bite
@@ -56,6 +56,7 @@ def actionOf : String → M ActionType
   | "hamster-curse" => pure .hamsterCurse | "love" => pure .love
   | "lovers-suicide" => pure .loversSuicide | "fake-love" => pure .fakeLove
   | "prevote" => pure .prevote | "suicide" => pure .suicide
+  | "continue" => pure .carryOn
   | s => throw s!"bad request: unknown action type: {s}"
 
 def resultStr : LogResult → String

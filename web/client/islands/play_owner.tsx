@@ -112,7 +112,8 @@ export const PlayOwner = clientEntry(
                 ? "人間からランダム"
                 : "占師が選ぶ"}、連続護衛{v.options.consecutiveGuard
                 ? "あり"
-                : "なし"}）
+                : "なし"}
+              {v.options.lastCouple && "、恋人は残り 1 組まで続行"}）
               {v.dayNumber !== undefined && <>／ 今は {dayLabel(v.dayNumber)}
               </>}
             </p>
