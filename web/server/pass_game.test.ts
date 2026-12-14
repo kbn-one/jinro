@@ -202,6 +202,47 @@ Deno.test("a tied bite: nobody is bitten, unless the tie is broken at random", (
   ]);
 });
 
+Deno.test("a later wolf sees the bites the earlier wolves chose; nobody else does", () => {
+  let g = start([
+    "wolf",
+    "villager",
+    "wolf",
+    "villager",
+    "villager",
+    "villager",
+  ]);
+  g = round(g, NAMES);
+  // Mornings show no picks.
+  g = afterAnnounce(g);
+  g = beginTurn(g);
+  assertEquals(turnView(g).pack, []);
+  g = finishTurn(g, [], engine);
+  g = round(g, ["B", "C", "D", "E", "F"]);
+
+  g = startActions(g);
+  const picks: Record<string, string[]> = {};
+  const plan: Record<string, SubmittedAction[]> = {
+    A: [{ actionType: "bite", target: idOf("D") }],
+    C: [{ actionType: "bite", target: idOf("E") }],
+  };
+  while (g.stage.kind === "handoff") {
+    g = beginTurn(g);
+    const t = turnView(g);
+    picks[t.view.you.name] = t.pack.map((p) =>
+      `${p.wolf.name}→${p.target.name}`
+    );
+    g = finishTurn(g, plan[t.view.you.name] ?? [], engine, inOrder);
+  }
+  assertEquals(picks, {
+    A: [],
+    B: [],
+    C: ["A→D"],
+    D: [],
+    E: [],
+    F: [],
+  });
+});
+
 Deno.test("a turn takes only what the room allows, and nothing in the morning", () => {
   let g = beginTurn(start(["wolf", "seer", "villager"]));
   assertThrows(() =>

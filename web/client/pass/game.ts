@@ -12,7 +12,8 @@
  * - **Every later day.** An announcement for everyone (who died, who won), then a *morning* round
  *   (each living player alone reads what they learned overnight), then the discussion, then an
  *   *action* round (each living player alone chooses everything for the day: the day-1 proposal,
- *   the vote, and the night's divination, guard or bite). The day is resolved in one go, as the
+ *   the vote, and the night's divination, guard or bite; a wolf also sees the bites the wolves
+ *   before them chose, since the pack cannot talk). The day is resolved in one go, as the
  *   engine and the `/play` rooms resolve it: votes and execution first, then the night.
  *
  * Between two players the phone shows a hand-off screen with nothing on it but the next name, and
@@ -169,6 +170,12 @@ export function turnView(g: PassGame): {
   view: PlayerView;
   /** The private news of the night just resolved (morning round only). */
   news: VisibleLog[];
+  /**
+   * For a wolf in an action round: the bites the wolves before them in this round chose, in the
+   * order they chose. On one phone the pack cannot talk, so a later wolf sees the earlier picks
+   * and can follow them (the `/play` rooms show none: there the wolves talk elsewhere).
+   */
+  pack: PackPick[];
 } {
   if (g.stage.kind !== "turn") {
     throw new GameError(409, "nobody is alone with the phone");
@@ -178,7 +185,28 @@ export function turnView(g: PassGame): {
   const news = g.stage.round === "morning"
     ? view.you.logs.filter((l) => l.receivers === "only" && l.day === night)
     : [];
-  return { round: g.stage.round, view, news };
+  return { round: g.stage.round, view, news, pack: packPicks(g, view) };
+}
+
+/** A bite that a wolf earlier in the round has already chosen. */
+export interface PackPick {
+  wolf: Target;
+  target: Target;
+}
+
+function packPicks(g: PassGame, view: PlayerView): PackPick[] {
+  if (g.stage.kind !== "turn" || g.stage.round !== "act") return [];
+  if (!view.you.choices.some((c) => c.actionType === "bite")) return [];
+  const named = (playId: string): Target => ({
+    playId,
+    name: g.room.players.find((p) => p.playId === playId)!.name,
+  });
+  // Only those who had the phone before this turn: `pending` holds today's choices, made in the
+  // order of the round.
+  return g.order.slice(0, g.stage.turn).flatMap((playId) => {
+    const bite = g.room.pending[playId]?.find((a) => a.actionType === "bite");
+    return bite ? [{ wolf: named(playId), target: named(bite.target) }] : [];
+  });
 }
 
 /**

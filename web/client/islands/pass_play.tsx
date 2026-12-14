@@ -348,7 +348,7 @@ export const PassPlay = clientEntry(
     };
 
     const turnScreen = (g: PassGame) => {
-      const { round, view, news } = turnView(g);
+      const { round, view, news, pack } = turnView(g);
       const you = view.you;
       const past = you.logs.filter((l) =>
         l.receivers === "only" && !news.includes(l)
@@ -418,6 +418,15 @@ export const PassPlay = clientEntry(
               {choices.map((c) => (
                 <div>
                   <strong>{ACTION_LABEL[c.actionType]}</strong>
+                  {c.actionType === "bite" && pack.length > 0 && (
+                    // One phone: the pack cannot talk, so a later wolf sees what the earlier ones
+                    // chose.
+                    <p mix={mutedStyle}>
+                      先に選んだ仲間:{" "}
+                      {pack.map((p) => `${p.wolf.name} → ${p.target.name}`)
+                        .join("、")}
+                    </p>
+                  )}
                   <div mix={rowStyle}>
                     {c.targets.map((t) => (
                       <button

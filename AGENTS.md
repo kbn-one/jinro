@@ -236,7 +236,8 @@ while(today.winner is null){
   is an announcement, a private morning turn each (what you learned overnight), the
   discussion, and a private action turn each (proposal, vote and night action
   together, resolved by one `process_day`, as in `/play`). Hand-off screens show only
-  the next name. Its own option `tieBreak` (`none`, the engine's answer, or `random`:
+  the next name. The pack cannot talk on one phone, so a wolf's action turn shows the
+  bites the wolves before them chose (`turnView(...).pack`). Its own option `tieBreak` (`none`, the engine's answer, or `random`:
   a system vote or bite for one of the tied). Tests: `web/server/pass_game.test.ts`.
 - Deploys: `.github/workflows/cloudflare.yml` deploys the
   `jinro` Worker (https://jinro.kuboon.workers.dev, static assets + `/api/*`)
