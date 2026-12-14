@@ -19,7 +19,7 @@ import type {
   Rule,
   Today,
   Village,
-} from "../../client/jinro.ts";
+} from "../jinro.ts";
 import type {
   OwnerView,
   Phase,
@@ -30,7 +30,7 @@ import type {
   SubmittedAction,
   Target,
   VisibleLog,
-} from "../../client/play/types.ts";
+} from "./types.ts";
 
 export const ROLE_TYPES: readonly RoleType[] = [
   "villager",
@@ -175,12 +175,15 @@ export function join(
 
 /**
  * The owner's `go`: deals the roles and starts day 0 the first time, resolves the day after that.
- * `shuffle` deals the roles (a random permutation in production, fixed in tests).
+ * `shuffle` deals the roles (a random permutation in production, fixed in tests). `system` are
+ * the game master's own actions for the day, added to the players': the actor-less `vote` and
+ * `bite` that break a tie (the `/play` rooms add none; the pass-and-play game master may).
  */
 export function go(
   room: Room,
   engine: Engine,
   shuffle: <T>(xs: T[]) => T[],
+  system: Action[] = [],
 ): Room {
   const phase = phaseOf(room);
   if (phase === "over") throw new GameError(409, "the game is over");
@@ -232,6 +235,7 @@ export function go(
       }
     }
   }
+  actions.push(...system);
   const [result, village, today] = engine.processDay(
     room.game.village,
     actions,

@@ -1,6 +1,6 @@
 /**
  * /api/rooms — playing a game over HTTP. The types are `client/play/types.ts`; the rules of what
- * may happen are `game/room.ts`.
+ * may happen are `client/play/room.ts`.
  *
  * | | | key |
  * | --- | --- | --- |
@@ -38,7 +38,7 @@ import {
   type Room,
   roomView,
   submit,
-} from "../../game/room.ts";
+} from "../../../client/play/room.ts";
 import { getRoomStore } from "../../game/store.ts";
 
 /** No caching anywhere: these answers change with every move. */

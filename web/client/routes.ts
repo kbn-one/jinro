@@ -41,6 +41,8 @@ export const routes = route(base, {
     join: get("/join"),
     /** A player's own page: their role, their actions, what they may see. */
     me: get("/me"),
+    /** Pass-and-play: one device handed round the table, no server (`pass/game.ts`). */
+    pass: get("/pass"),
   }),
   // [feature:signin] (the push card on this page is [feature:push])
   my: get("/my"),

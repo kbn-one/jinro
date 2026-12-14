@@ -50,6 +50,7 @@ import * as PlayIndex from "../client/pages/play/index.tsx";
 import * as PlayOwner from "../client/pages/play/owner.tsx";
 import * as PlayJoin from "../client/pages/play/join.tsx";
 import * as PlayMe from "../client/pages/play/me.tsx";
+import * as PlayPass from "../client/pages/play/pass.tsx";
 
 // [feature:protected-api] / [feature:server-send] / [feature:turso]: the server API.
 import { apiController } from "./controllers/api/controller.ts";
@@ -173,6 +174,7 @@ router.map(
       owner: pageAction(routes.play.owner, PlayOwner),
       join: pageAction(routes.play.join, PlayJoin),
       me: pageAction(routes.play.me, PlayMe),
+      pass: pageAction(routes.play.pass, PlayPass),
     },
   }),
 );

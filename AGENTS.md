@@ -213,7 +213,8 @@ while(today.winner is null){
 - `/wasm` (`web/client/pages/wasm.tsx`, `islands/jinro_demo.tsx`) lets you
   create a village and step through days on the real wasm component.
 - Playing for real (`/play`): the game master is `web/server/game/` (rooms as pure `Room → Room`
-  steps, `room.ts`; one `@kuboon/kv` entry per room with optimistic retries,
+  steps, `web/client/play/room.ts`, shared with the pass-and-play game master below; one
+  `@kuboon/kv` entry per room with optimistic retries,
   `store.ts` — Turso when `TURSO_DATABASE_URL` is set, memory otherwise; keys,
   `keys.ts`; the wasm engine on the server, `engine.ts`) behind
   `/api/rooms/*` (`controllers/api/rooms.ts`; JSON types in
@@ -228,6 +229,15 @@ while(today.winner is null){
   agent instructions (`play/instructions.ts`) to copy. The pages need the API
   (local `deno task dev`, or the Cloudflare Worker, which gets `jinro.wasm` as a
   bundled module via `cf_build.ts`); on a static copy they point to the Worker.
+- Pass-and-play (`/play/pass`, `islands/pass_play.tsx`): one phone handed round the
+  table, no server. The game master is `web/client/pass/game.ts`: a `/play` room
+  (`room.ts`) kept in the browser (`localStorage`) and driven by the wasm engine in
+  the page. Day 0 is one private turn each (role, the seer's pick); every later day
+  is an announcement, a private morning turn each (what you learned overnight), the
+  discussion, and a private action turn each (proposal, vote and night action
+  together, resolved by one `process_day`, as in `/play`). Hand-off screens show only
+  the next name. Its own option `tieBreak` (`none`, the engine's answer, or `random`:
+  a system vote or bite for one of the tied). Tests: `web/server/pass_game.test.ts`.
 - Deploys: `.github/workflows/cloudflare.yml` deploys the
   `jinro` Worker (https://jinro.kuboon.workers.dev, static assets + `/api/*`)
   on every push to main; GitHub Pages is no longer updated (the last published

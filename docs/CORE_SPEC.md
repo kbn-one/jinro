@@ -7,7 +7,7 @@
 ## 用語
 - **エンジン**: Lean で書いたルール本体 (`lean-engine/`)。内部状態を持たない純粋関数 (`create_village` / `process_day`)。村 (`Village`) と 1 日分の行動を受け取り、次の村と結果を返すだけ
 - **ゲームマスター**: 各プレイヤーからの入出力を受け持ち、エンジンを駆動する側。行動を集め、エンジンを呼び、結果を各プレイヤーに見てよい分だけ届け、村を保存する。同数の解決など、エンジンが決めないことを決める
-  - 例: `/play` の部屋 (`web/server/game/`)、`/wasm` のデモ
+  - 例: `/play` の部屋 (`web/server/game/`)、1台のスマホで回す `/play/pass` (`web/client/pass/game.ts`)、`/wasm` のデモ
 
 ## Day Number Convention
 ```
@@ -127,7 +127,7 @@ lover と同じだが、 fake_love アクションが追加
 - 相方がいる者は、役職にかかわらず恋人陣営 (`team: lovers`)
 
 ## ゲームマスター側のオプション
-エンジンの外、部屋 (`web/server/game/room.ts`) が持つ。部屋を作るときに `options` で指定する。
+エンジンの外、部屋 (`web/client/play/room.ts`) が持つ。部屋を作るときに `options` で指定する。
 
 - `firstDivine`: `free` (既定。占師が選ぶ) / `random` (0日目は部屋が占師ごとに、人狼でも
   ハムスターでもない1人をランダムに選んで占う。占師は選べない)
