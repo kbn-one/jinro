@@ -19,7 +19,7 @@ import type {
   Rule,
   Today,
   Village,
-} from "../../client/jinro.ts";
+} from "../jinro.ts";
 import type {
   OwnerView,
   Phase,
@@ -30,7 +30,7 @@ import type {
   SubmittedAction,
   Target,
   VisibleLog,
-} from "../../client/play/types.ts";
+} from "./types.ts";
 
 export const ROLE_TYPES: readonly RoleType[] = [
   "villager",
@@ -131,6 +131,23 @@ function livingCouples(game: Game): number {
       .filter((s) => parent.has(s.id) && !s.causeOfDeath)
       .map((s) => find(s.id)),
   ).size;
+}
+
+/**
+ * A fake proposal, as the engine records it: a proposal only its target was told of. In-game it
+ * must read like a real one; once the game is over it is shown for what it was.
+ */
+export function isFakeLove(l: Log): boolean {
+  const r = l.receivers;
+  return l.actionType === "love" && !!l.actor && r.tag === "only" &&
+    !r.val.includes(l.actor);
+}
+
+/** A log as shown once the game is over: a fake proposal named as one, binding nobody. */
+export function revealed(log: VisibleLog, l: Log): VisibleLog {
+  if (!isFakeLove(l)) return log;
+  const { result: _, ...rest } = log;
+  return { ...rest, actionType: "fake-love" };
 }
 
 /**
@@ -237,12 +254,15 @@ export function join(
 
 /**
  * The owner's `go`: deals the roles and starts day 0 the first time, resolves the day after that.
- * `shuffle` deals the roles (a random permutation in production, fixed in tests).
+ * `shuffle` deals the roles (a random permutation in production, fixed in tests). `system` are
+ * the game master's own actions for the day, added to the players': the actor-less `vote` and
+ * `bite` that break a tie (the `/play` rooms add none; the pass-and-play game master may).
  */
 export function go(
   room: Room,
   engine: Engine,
   shuffle: <T>(xs: T[]) => T[],
+  system: Action[] = [],
 ): Room {
   const phase = phaseOf(room);
   if (phase === "over") throw new GameError(409, "the game is over");
@@ -294,6 +314,7 @@ export function go(
       }
     }
   }
+  actions.push(...system);
   let [result, village, today] = engine.processDay(room.game.village, actions);
   if (playsOn(room, { ...room.game, village, today })) {
     // Decided, but this room plays on: have the day again with its night. (The engine drops
@@ -534,7 +555,7 @@ export function playerView(room: Room, playId: string): PlayerView {
       if (actor) log.actor = actor;
       if (tgt) log.target = tgt;
       if (l.logResult) log.result = l.logResult.tag;
-      return [log];
+      return [over ? revealed(log, l) : log];
     });
   }
   return { room: roomView(room), you };

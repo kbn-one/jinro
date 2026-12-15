@@ -11,7 +11,7 @@ import { createClient } from "@libsql/client/node";
 import { TursoKvRepo } from "@kuboon/kv/turso.ts";
 
 import { RoomStore } from "../server/game/store.ts";
-import { GameError, join, newRoom, type Room } from "../server/game/room.ts";
+import { GameError, join, newRoom, type Room } from "../client/play/room.ts";
 
 const storeOn = () => {
   const client = createClient({ url: ":memory:" });

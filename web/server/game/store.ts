@@ -14,7 +14,7 @@ import { TursoKvRepo } from "@kuboon/kv/turso.ts";
 import { createClient } from "@libsql/client/web";
 
 import { getConfig } from "../config.ts";
-import { GameError, type Room } from "./room.ts";
+import { GameError, type Room } from "../../client/play/room.ts";
 
 /** Rooms are forgotten a week after their last change. */
 const ROOM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
