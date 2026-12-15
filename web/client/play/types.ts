@@ -31,6 +31,12 @@ export interface RoomOptions {
   firstDivine: "free" | "random";
   /** Whether a bodyguard may guard the same person two nights running. */
   consecutiveGuard: boolean;
+  /**
+   * Play on until one couple is left: when the wolves have the numbers but more than one couple
+   * is alive, the game goes on (the wolves keep biting) instead of ending for the lovers. With
+   * no wolf left the game always ends.
+   */
+  lastCouple: boolean;
 }
 
 /** `POST /api/rooms` */
@@ -38,7 +44,7 @@ export interface CreateRoomRequest {
   /** The roles to deal, one per player; the room starts when this many have joined. */
   roles: RoleType[];
   rule?: Rule;
-  /** Defaults: `{ firstDivine: "free", consecutiveGuard: true }`. */
+  /** Defaults: `{ firstDivine: "free", consecutiveGuard: true, lastCouple: false }`. */
   options?: Partial<RoomOptions>;
 }
 export interface CreateRoomResponse {
@@ -80,8 +86,20 @@ export interface RoomView {
   /** The day to play next (0 is the first night); absent in the lobby. */
   dayNumber?: number;
   winner?: Team;
+  /**
+   * Who voted for whom on each day already played, when `rule.vote` is `public` (absent when
+   * it is `private`). The game master holds every vote; publishing them is its rule to apply.
+   */
+  votes?: PublicVote[];
   /** Increases with every change, for cheap polling. */
   rev: number;
+}
+
+/** One vote of a day already played. */
+export interface PublicVote {
+  day: number;
+  voter: Target;
+  target: Target;
 }
 
 /** `GET /api/rooms/:roomId/owner` (room key) — the room, and who has acted today. */
@@ -136,7 +154,13 @@ export interface PlayerView {
     name: string;
     /** From the first `go` on. */
     role?: RoleType;
+    /**
+     * Only once the game is over. The engine's team tells who has a partner, and so would tell
+     * a real proposal from a fake one; the game master keeps it until the end.
+     */
     team?: Team;
+    /** For a wolf, from the first `go` on: the other wolves. */
+    pack?: Target[];
     alive?: boolean;
     causeOfDeath?: CauseOfDeath;
     /** What you may do today (empty when dead, in the lobby, or when the game is over). */
