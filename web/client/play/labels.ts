@@ -37,7 +37,7 @@ export const ROLE_HELP: Record<RoleType, string> = {
   wolf:
     "1 日目から毎晩、群れでひとりを襲撃します（選んだ狼が最も多い相手）。生き残った人狼が人間の数以上になれば勝ち。",
   madman:
-    "人狼の味方をする人間です。襲撃する力はなく、占いや霊媒では「人狼ではない」と出て、人数も人間として数えられます。",
+    "人狼の味方をする人間です。襲撃する力はなく、占いや霊視では「人狼ではない」と出て、人数も人間として数えられます。",
   hamster:
     "襲撃されても死にませんが、占われると死にます。人数には数えられず、ゲーム終了時に生きていれば勝ち（恋人が残っていれば恋人の勝ち）。",
   lover:
@@ -63,7 +63,7 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   unknown: "不明",
   bite: "襲撃",
   divine: "占い",
-  medium: "霊媒",
+  medium: "霊視",
   guard: "護衛",
   "hamster-curse": "呪殺",
   love: "求婚",
