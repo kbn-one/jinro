@@ -27,6 +27,7 @@ import {
   ROLE_LABEL,
   ROLES,
   TEAM_LABEL,
+  winnerLabel,
 } from "../play/labels.ts";
 import { color, font, radius } from "../tokens.ts";
 
@@ -154,6 +155,9 @@ export const JinroDemo = clientEntry(
     const visible = (log: Log): boolean => {
       if (viewer === "god") return true;
       if (viewer === "public") return log.receivers.tag === "all";
+      // The engine gives the in-game view; this demo ends the game when the engine names a
+      // winner, and then every log is open.
+      if (today?.winner) return true;
       const s = today?.creatureStatuses.find((s) => s.id === viewer);
       return s ? s.logIds.includes(log.id) : false;
     };
@@ -257,7 +261,7 @@ export const JinroDemo = clientEntry(
                   2. {today.dayNumber} 日目の行動 (processDay)
                   {today.winner && (
                     <span mix={winnerStyle}>
-                      勝者: {TEAM_LABEL[today.winner]}陣営
+                      {winnerLabel(today.winner)}
                     </span>
                   )}
                 </h2>

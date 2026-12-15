@@ -42,6 +42,7 @@ export const PlayCreate = clientEntry(
     let vote: "public" | "private" = "public";
     let firstDivine: "free" | "random" = "free";
     let consecutiveGuard = true;
+    let lastCouple = false;
     let busy = false;
     let error: string | null = null;
     let mine: Saved[] = [];
@@ -62,7 +63,7 @@ export const PlayCreate = clientEntry(
         const { roomId, roomKey } = await api.create({
           roles,
           rule: { vote: { tag: vote } },
-          options: { firstDivine, consecutiveGuard },
+          options: { firstDivine, consecutiveGuard, lastCouple },
         });
         remember({ kind: "owner", room: roomId, key: roomKey });
         location.href = links.owner(roomId, roomKey);
@@ -190,15 +191,36 @@ export const PlayCreate = clientEntry(
               ))}
             </div>
             <div mix={rowStyle}>
+              <span>恋人の組が複数残ったとき:</span>
+              {([false, true] as const).map((v) => (
+                <button
+                  type="button"
+                  aria-pressed={lastCouple === v ? "true" : "false"}
+                  mix={[
+                    buttonStyle,
+                    on("click", () => {
+                      lastCouple = v;
+                      handle.update();
+                    }),
+                  ]}
+                >
+                  {v ? "残り 1 組まで続行" : "そこで終了"}
+                </button>
+              ))}
+            </div>
+            <div mix={rowStyle}>
               <button
                 type="button"
-                disabled={busy || roles.length === 0}
+                disabled={busy || roles.length < 3 || !roles.includes("wolf")}
                 mix={[primaryButtonStyle, on("click", create)]}
               >
                 {roles.length} 人の部屋を作る
               </button>
               <span mix={mutedStyle}>{rolesSummary(roles)}</span>
             </div>
+            {(roles.length < 3 || !roles.includes("wolf")) && (
+              <p mix={mutedStyle}>3 人以上で、人狼が 1 人以上必要です。</p>
+            )}
             {error && <p mix={errorStyle}>{error}</p>}
           </section>
 

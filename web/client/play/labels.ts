@@ -42,7 +42,8 @@ export const ROLE_HELP: Record<RoleType, string> = {
     "噛まれても死にませんが、占われると死にます。人数には数えられず、ゲーム終了時に生きていれば勝ち（恋人が残っていれば恋人の勝ち）。",
   lover:
     "1 日目にひとりに求婚し、恋人になります。どちらかが死ぬともう一方も死に、ゲーム終了時にふたりとも生きていれば勝ち。",
-  bitch: "恋人の一種。本当の求婚か偽の求婚かを選べます。",
+  bitch:
+    "恋人の一種。1 日目に必ずひとりに求婚します。加えて、別の人に偽の求婚もできます（相手には本物と同じに見えます）。",
 };
 
 export const TEAM_LABEL: Record<Team, string> = {
@@ -50,7 +51,12 @@ export const TEAM_LABEL: Record<Team, string> = {
   wolves: "人狼",
   hamsters: "ハムスター",
   lovers: "恋人",
+  nobody: "勝者なし",
 };
+
+/** The outcome in words: "村陣営の勝ち", or "勝者なし（全滅）" when no one is left. */
+export const winnerLabel = (winner: Team): string =>
+  winner === "nobody" ? "勝者なし（全滅）" : `${TEAM_LABEL[winner]}陣営の勝ち`;
 
 export const ACTION_LABEL: Record<ActionType, string> = {
   vote: "投票",
@@ -64,6 +70,8 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   "lovers-suicide": "後追い",
   "fake-love": "偽求婚",
   prevote: "投票 (前の回)",
+  suicide: "突然死",
+  continue: "続行",
 };
 
 export const RESULT_LABEL: Record<string, string> = {
@@ -124,6 +132,7 @@ const DEATH: Partial<Record<ActionType, string>> = {
   bite: "人狼に噛まれて死んだ",
   "lovers-suicide": "恋人の後を追って死んだ",
   "hamster-curse": "占われて死んだ（呪殺）",
+  suicide: "突然死した",
 };
 
 /** A log entry as a sentence. */

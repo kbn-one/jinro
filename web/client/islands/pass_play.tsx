@@ -25,6 +25,7 @@ import {
   startActions,
   startGame,
   tableLogs,
+  tableVotes,
   turnView,
 } from "../pass/game.ts";
 import {
@@ -37,7 +38,7 @@ import {
   ROLE_LABEL,
   ROLES,
   rolesSummary,
-  TEAM_LABEL,
+  winnerLabel,
 } from "../play/labels.ts";
 import type { Choice, SubmittedAction, VisibleLog } from "../play/types.ts";
 import {
@@ -77,12 +78,6 @@ const fromPreset = (p: Partial<Record<RoleType, number>>) =>
     RoleType,
     number
   >;
-
-/** Proposing and fake-proposing are one choice for the bitch: picking one drops the other. */
-const EXCLUSIVE: Partial<Record<ActionType, ActionType>> = {
-  love: "fake-love",
-  "fake-love": "love",
-};
 
 export const PassPlay = clientEntry(
   import.meta.url,
@@ -267,6 +262,12 @@ export const PassPlay = clientEntry(
             [[true, "あり"], [false, "なし"]],
             (v) => (options = { ...options, consecutiveGuard: v }),
           )}
+          {toggle<boolean>(
+            "恋人の組が複数残ったとき",
+            options.lastCouple,
+            [[false, "そこで終了"], [true, "残り 1 組まで続行"]],
+            (v) => (options = { ...options, lastCouple: v }),
+          )}
           {toggle<PassOptions["tieBreak"]>(
             "同数のとき",
             options.tieBreak,
@@ -279,7 +280,8 @@ export const PassPlay = clientEntry(
           <div mix={rowStyle}>
             <button
               type="button"
-              disabled={!engine || roles.length === 0}
+              disabled={!engine || roles.length < 3 ||
+                !roles.includes("wolf")}
               mix={[primaryButtonStyle, on("click", start)]}
             >
               {roles.length} 人で始める
@@ -354,9 +356,14 @@ export const PassPlay = clientEntry(
         l.receivers === "only" && !news.includes(l)
       );
       const choices = round === "act" ? you.choices : [];
+      // A proposal is due on day 1, so the room has already chosen a partner at random: it
+      // shows as picked, and stays unless another is picked.
+      const preset = you.submitted.find((a) => a.actionType === "love")?.target;
+      const picked = (c: Choice) =>
+        picks[c.actionType] ?? (c.actionType === "love" ? preset : undefined);
+      // A fake proposal is the bitch's to make or not: leaving it out is not an oversight.
       const unpicked = choices.filter((c) =>
-        !picks[c.actionType] &&
-        !(EXCLUSIVE[c.actionType] && picks[EXCLUSIVE[c.actionType]!])
+        !picked(c) && c.actionType !== "fake-love"
       );
       const others = view.room.players.filter((p) =>
         p.alive && p.playId !== you.playId
@@ -375,11 +382,7 @@ export const PassPlay = clientEntry(
       const pick = (c: Choice, target: string) => {
         const next = { ...picks };
         if (next[c.actionType] === target) delete next[c.actionType];
-        else {
-          next[c.actionType] = target;
-          const other = EXCLUSIVE[c.actionType];
-          if (other) delete next[other];
-        }
+        else next[c.actionType] = target;
         picks = next;
         confirmUnpicked = false;
         handle.update();
@@ -392,11 +395,12 @@ export const PassPlay = clientEntry(
               <span mix={badgeStyle}>{dayLabel(dayNumber(g))}</span>
             </h2>
             <p>
-              あなたは <strong>{ROLE_LABEL[you.role!]}</strong>（{TEAM_LABEL[
-                you.team!
-              ]}陣営）です。
+              あなたは <strong>{ROLE_LABEL[you.role!]}</strong> です。
             </p>
             <p mix={mutedStyle}>{ROLE_HELP[you.role!]}</p>
+            {you.pack && you.pack.length > 0 && (
+              <p>仲間の人狼: {you.pack.map((p) => p.name).join("、")}</p>
+            )}
           </section>
 
           {round === "morning" && (
@@ -427,13 +431,21 @@ export const PassPlay = clientEntry(
                         .join("、")}
                     </p>
                   )}
+                  {c.actionType === "love" && preset && (
+                    <p mix={mutedStyle}>
+                      求婚は必須です。相手は最初からランダムに選ばれています（変えられます）。
+                    </p>
+                  )}
+                  {c.actionType === "fake-love" && (
+                    <p mix={mutedStyle}>
+                      偽の求婚は任意です。選ばなくてもかまいません。
+                    </p>
+                  )}
                   <div mix={rowStyle}>
                     {c.targets.map((t) => (
                       <button
                         type="button"
-                        aria-pressed={picks[c.actionType] === t.playId
-                          ? "true"
-                          : "false"}
+                        aria-pressed={picked(c) === t.playId ? "true" : "false"}
                         mix={[
                           buttonStyle,
                           on("click", () => pick(c, t.playId)),
@@ -547,6 +559,13 @@ export const PassPlay = clientEntry(
       <section mix={panelStyle}>
         <h2>{dayLabel(day)}の結果</h2>
         {logList(tableLogs(g, day), "誰も死にませんでした。")}
+        {tableVotes(g, day).length > 0 && (
+          <p>
+            投票: {tableVotes(g, day).map((v) =>
+              `${v.voter.name} → ${v.target.name}`
+            ).join("、")}
+          </p>
+        )}
         {playersTable(g, false)}
         <div mix={rowStyle}>
           <button
@@ -589,8 +608,7 @@ export const PassPlay = clientEntry(
         <>
           <section mix={panelStyle}>
             <h2>
-              ゲーム終了{" "}
-              <span mix={badgeStyle}>{TEAM_LABEL[winner]}陣営の勝ち</span>
+              ゲーム終了 <span mix={badgeStyle}>{winnerLabel(winner)}</span>
             </h2>
             {playersTable(g, true)}
           </section>

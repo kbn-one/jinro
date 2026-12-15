@@ -44,7 +44,7 @@ Deno.test("rooms round-trip through Turso, and a failing step stores nothing", a
 
 Deno.test("concurrent joins all land", async () => {
   const { client, store } = storeOn();
-  const roles = Array.from({ length: 8 }, () => "villager");
+  const roles = ["wolf", ...Array.from({ length: 7 }, () => "villager")];
   await store.create(newRoom({ roomId: "r2", keyHash: "h", roles }));
   await Promise.all(
     Array.from(

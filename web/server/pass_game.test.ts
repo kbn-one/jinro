@@ -19,6 +19,7 @@ import {
   startActions,
   startGame,
   tableLogs,
+  tableVotes,
   turnView,
 } from "../client/pass/game.ts";
 import type { RoleType } from "../client/jinro.ts";
@@ -289,6 +290,61 @@ Deno.test("random first divination and no guarding the same person twice, as in 
     c.actionType === "guard"
   )!;
   assert(!guard.targets.some((t) => t.name === "D"));
+});
+
+Deno.test("a lover's partner is chosen for them on day 1; wolves are told their pack; votes are public", () => {
+  // A, B wolves; C lover; D, E, F villagers. With `inOrder` the room's random pick is the first
+  // target: the lover is given A.
+  let g = start(["wolf", "wolf", "lover", "villager", "villager", "villager"]);
+  g = round(g, NAMES);
+  g = afterAnnounce(g);
+  g = round(g, NAMES);
+  g = startActions(g);
+
+  // The wolf with the phone sees the other wolf, and no team; a villager sees neither.
+  g = beginTurn(g);
+  assertEquals(turnView(g).view.you.pack?.map((p) => p.name), ["B"]);
+  assertEquals(turnView(g).view.you.team, undefined);
+  g = finishTurn(g, [{ actionType: "vote", target: idOf("F") }], engine);
+  g = finishTurn(beginTurn(g), [], engine);
+
+  // The lover opens their turn with a partner already chosen, and may just vote: it stays.
+  g = beginTurn(g);
+  assertEquals(turnView(g).view.you.submitted, [
+    { actionType: "love", target: idOf("A") },
+  ]);
+  g = finishTurn(g, [{ actionType: "vote", target: idOf("F") }], engine);
+  g = round(g, ["D", "E", "F"]);
+
+  // The day went through (the proposal was there), and the public vote is on the table.
+  assertEquals(g.stage, { kind: "announce", day: 1 });
+  assertEquals(
+    tableVotes(g, 1).map((v) => `${v.voter.name}>${v.target.name}`),
+    ["A>F", "C>F"],
+  );
+  assert(announced(g, 1).some((l) => l.includes("F")));
+});
+
+Deno.test("a fake proposal reads like a real one in-game, and is named once the game is over", () => {
+  // A wolf, B bitch, C, D villagers. B is given A (the first target) and fake-proposes to C.
+  let g = start(["wolf", "bitch", "villager", "villager"]);
+  g = round(g, NAMES.slice(0, 4));
+  g = afterAnnounce(g);
+  g = round(g, NAMES.slice(0, 4));
+  g = startActions(g);
+  // Everyone votes the wolf out: the bitch's partner dies, and so does she.
+  g = round(g, NAMES.slice(0, 4), {
+    B: { "fake-love": "C", vote: "A" },
+    C: { vote: "A" },
+    D: { vote: "A" },
+  });
+  // In the day's announcement nothing of it shows; the end screen has every log.
+  assertEquals(g.stage, { kind: "announce", day: 1 });
+  g = afterAnnounce(g);
+  assertEquals(g.stage, { kind: "over" });
+  const all = tableLogs(g).map(describeLog);
+  assert(all.includes("B が A を求婚 → 恋人成立"), all.join(" / "));
+  assert(all.includes("B が C を偽求婚"), all.join(" / "));
 });
 
 Deno.test("a game survives being saved and read back", () => {

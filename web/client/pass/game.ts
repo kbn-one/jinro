@@ -30,11 +30,14 @@ import {
   newRoom,
   phaseOf,
   playerView,
+  revealed,
   type Room,
+  roomView,
   submit,
 } from "../play/room.ts";
 import type {
   PlayerView,
+  PublicVote,
   RoomOptions,
   SubmittedAction,
   Target,
@@ -56,6 +59,7 @@ export interface PassOptions extends RoomOptions {
 export const DEFAULT_PASS_OPTIONS: PassOptions = {
   firstDivine: "free",
   consecutiveGuard: true,
+  lastCouple: false,
   tieBreak: "none",
 };
 
@@ -338,9 +342,14 @@ export function tableLogs(g: PassGame, day?: number): VisibleLog[] {
       if (actor) log.actor = actor;
       if (target) log.target = target;
       if (l.logResult) log.result = l.logResult.tag;
-      return log;
+      return over ? revealed(log, l) : log;
     })
   );
+}
+
+/** Who voted for whom on `day`, when the vote is public (nothing when it is not). */
+export function tableVotes(g: PassGame, day: number): PublicVote[] {
+  return (roomView(g.room).votes ?? []).filter((v) => v.day === day);
 }
 
 /** Checks a stored game enough to resume it (the shape, not the history). */

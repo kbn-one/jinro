@@ -18,7 +18,8 @@ import { base } from "./base.ts";
 
 export type CreatureId = string;
 export type LogId = string;
-export type Team = "villagers" | "wolves" | "hamsters" | "lovers";
+/** `nobody` is only ever a winner: of a game that ended with no one alive. */
+export type Team = "villagers" | "wolves" | "hamsters" | "lovers" | "nobody";
 export type ActionType =
   | "vote"
   | "unknown"
@@ -31,7 +32,14 @@ export type ActionType =
   | "lovers-suicide"
   | "fake-love"
   /** A vote of an earlier round, kept for the record only: never counted. */
-  | "prevote";
+  | "prevote"
+  /** Leaving the game by one's own hand (anyone alive, any day; the target is oneself). */
+  | "suicide"
+  /**
+   * The game master's word (no actor, no target): keep the night of a day whose execution
+   * leaves the game decided. It has no effect once no wolf is left.
+   */
+  | "continue";
 export type CauseOfDeath = "executed" | "found-dead";
 export type RoleType =
   | "villager"
@@ -105,7 +113,14 @@ export interface CreatureStatus {
   causeOfDeath?: CauseOfDeath;
   logIds: LogId[];
 }
-/** The day to play next: 0 right after `createVillage`, then `village.days.length`. */
+/**
+ * The day to play next: 0 right after `createVillage`, then `village.days.length`.
+ *
+ * `winner` is a report — who would win if the game ended now — and `logIds` is always the
+ * in-game view. Ending the game, and then opening every log to everyone, is the game master's
+ * part; one that plays on calls `processDay` as before, with a system `continue` to keep the
+ * night of a decided day.
+ */
 export interface Today {
   dayNumber: number;
   winner?: Team;
