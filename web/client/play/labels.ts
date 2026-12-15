@@ -17,7 +17,7 @@ export const ROLES: readonly RoleType[] = [
 
 export const ROLE_LABEL: Record<RoleType, string> = {
   villager: "村人",
-  seer: "占師",
+  seer: "占い師",
   medium: "霊媒師",
   bodyguard: "ボディーガード",
   wolf: "人狼",
@@ -31,7 +31,7 @@ export const ROLE_LABEL: Record<RoleType, string> = {
 export const ROLE_HELP: Record<RoleType, string> = {
   villager: "特別な力はありません。昼の投票で人狼を探します。",
   seer: "毎晩ひとりを占い、人狼かどうかを知ります（0 日目の夜から）。",
-  medium: "その日に処刑された人が人狼だったかを知ります。",
+  medium: "昨夜処刑された人が人狼だったかを知ります。",
   bodyguard:
     "1 日目から毎晩、自分以外のひとりを護衛し、人狼の襲撃から守ります。",
   wolf:

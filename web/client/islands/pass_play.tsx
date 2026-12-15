@@ -253,13 +253,13 @@ export const PassPlay = clientEntry(
           {toggle<PassOptions["firstDivine"]>(
             "0 日目の占い",
             options.firstDivine,
-            [["free", "占師が選ぶ"], ["random", "人間からランダム"]],
+            [["free", "占い師が選ぶ"], ["random", "人間からランダム"]],
             (v) => (options = { ...options, firstDivine: v }),
           )}
           {toggle<boolean>(
             "連続護衛",
             options.consecutiveGuard,
-            [[true, "あり"], [false, "なし"]],
+            [[true, "許容"], [false, "禁止"]],
             (v) => (options = { ...options, consecutiveGuard: v }),
           )}
           {toggle<boolean>(
@@ -392,7 +392,13 @@ export const PassPlay = clientEntry(
           <section mix={panelStyle}>
             <h2>
               {you.name} さん{" "}
-              <span mix={badgeStyle}>{dayLabel(dayNumber(g))}</span>
+              <span mix={badgeStyle}>
+                {dayNumber(g) === 0
+                  ? dayLabel(0)
+                  : `${dayLabel(dayNumber(g))}・${
+                    round === "morning" ? "朝" : "夜"
+                  }`}
+              </span>
             </h2>
             <p>
               あなたは <strong>{ROLE_LABEL[you.role!]}</strong> です。
