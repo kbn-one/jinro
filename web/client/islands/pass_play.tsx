@@ -40,7 +40,12 @@ import {
   rolesSummary,
   winnerLabel,
 } from "../play/labels.ts";
-import type { Choice, SubmittedAction, VisibleLog } from "../play/types.ts";
+import type {
+  Choice,
+  PublicVote,
+  SubmittedAction,
+  VisibleLog,
+} from "../play/types.ts";
 import {
   badgeStyle,
   buttonStyle,
@@ -528,10 +533,24 @@ export const PassPlay = clientEntry(
       );
     };
 
-    const playersTable = (g: PassGame, roles: boolean) => {
+    /** `votes`: the day's public votes, listed by whom they were cast for. */
+    const playersTable = (
+      g: PassGame,
+      roles: boolean,
+      votes: PublicVote[] = [],
+    ) => {
       const statuses = g.room.game!.today.creatureStatuses;
       return (
         <table mix={tableStyle}>
+          {votes.length > 0 && (
+            <thead>
+              <tr>
+                <th>名前</th>
+                <th>状態</th>
+                <th>投票した人</th>
+              </tr>
+            </thead>
+          )}
           <tbody>
             {g.room.players.map((p, i) => {
               const s = statuses[i];
@@ -544,6 +563,18 @@ export const PassPlay = clientEntry(
                       : "生存"}
                   </td>
                   {roles && <td>{ROLE_LABEL[s.roleType]}</td>}
+                  {votes.length > 0 && (
+                    <td>
+                      {(() => {
+                        const from = votes.filter((v) =>
+                          v.target.playId === p.playId
+                        ).map((v) => v.voter.name);
+                        return from.length
+                          ? `${from.length} 票: ${from.join("、")}`
+                          : "";
+                      })()}
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -565,14 +596,7 @@ export const PassPlay = clientEntry(
       <section mix={panelStyle}>
         <h2>{dayLabel(day)}の結果</h2>
         {logList(tableLogs(g, day), "誰も死にませんでした。")}
-        {tableVotes(g, day).length > 0 && (
-          <p>
-            投票: {tableVotes(g, day).map((v) =>
-              `${v.voter.name} → ${v.target.name}`
-            ).join("、")}
-          </p>
-        )}
-        {playersTable(g, false)}
+        {playersTable(g, false, tableVotes(g, day))}
         <div mix={rowStyle}>
           <button
             type="button"

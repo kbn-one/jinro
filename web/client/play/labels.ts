@@ -37,9 +37,9 @@ export const ROLE_HELP: Record<RoleType, string> = {
   wolf:
     "1 日目から毎晩、群れでひとりを襲撃します（選んだ狼が最も多い相手）。生き残った人狼が人間の数以上になれば勝ち。",
   madman:
-    "人狼の味方をする人間です。噛む力はなく、占いや霊媒では「人狼ではない」と出て、人数も人間として数えられます。",
+    "人狼の味方をする人間です。襲撃する力はなく、占いや霊媒では「人狼ではない」と出て、人数も人間として数えられます。",
   hamster:
-    "噛まれても死にませんが、占われると死にます。人数には数えられず、ゲーム終了時に生きていれば勝ち（恋人が残っていれば恋人の勝ち）。",
+    "襲撃されても死にませんが、占われると死にます。人数には数えられず、ゲーム終了時に生きていれば勝ち（恋人が残っていれば恋人の勝ち）。",
   lover:
     "1 日目にひとりに求婚し、恋人になります。どちらかが死ぬともう一方も死に、ゲーム終了時にふたりとも生きていれば勝ち。",
   bitch:
@@ -61,7 +61,7 @@ export const winnerLabel = (winner: Team): string =>
 export const ACTION_LABEL: Record<ActionType, string> = {
   vote: "投票",
   unknown: "不明",
-  bite: "噛み",
+  bite: "襲撃",
   divine: "占い",
   medium: "霊媒",
   guard: "護衛",
@@ -129,7 +129,7 @@ export const dayLabel = (day: number): string =>
 const DEATH: Partial<Record<ActionType, string>> = {
   vote: "処刑された",
   unknown: "無残な死体で見つかった",
-  bite: "人狼に噛まれて死んだ",
+  bite: "人狼に襲撃されて死んだ",
   "lovers-suicide": "恋人の後を追って死んだ",
   "hamster-curse": "占われて死んだ（呪殺）",
   suicide: "突然死した",
