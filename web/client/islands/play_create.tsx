@@ -168,7 +168,7 @@ export const PlayCreate = clientEntry(
                     }),
                   ]}
                 >
-                  {v === "free" ? "占師が選ぶ" : "人間からランダム"}
+                  {v === "free" ? "占い師が選ぶ" : "人間からランダム"}
                 </button>
               ))}
             </div>
@@ -186,7 +186,7 @@ export const PlayCreate = clientEntry(
                     }),
                   ]}
                 >
-                  {v ? "あり" : "なし"}
+                  {v ? "許容" : "禁止"}
                 </button>
               ))}
             </div>

@@ -105,7 +105,7 @@ export default function Home(_handle: Handle) {
           <div>
             <h2>ルールと役職</h2>
             <p>
-              村人・占師・霊媒師・ボディーガード・人狼・狂人・ハムスター・恋人・悪女。詳しいルールは別ページにまとめています。
+              村人・占い師・霊媒師・ボディーガード・人狼・狂人・ハムスター・恋人・悪女。詳しいルールは別ページにまとめています。
             </p>
           </div>
           <a href={RULE_URL} mix={pillStyle(palette.ink, palette.white)}>

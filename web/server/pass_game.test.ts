@@ -16,6 +16,7 @@ import {
   isPassGame,
   type PassGame,
   type PassOptions,
+  showResult,
   startActions,
   startGame,
   tableLogs,
@@ -119,6 +120,9 @@ Deno.test("a whole game on one phone: role, night, morning, talk, vote", () => {
   assertEquals(announced(g, 1), ["A は処刑された"]);
 
   g = afterAnnounce(g);
+  // A pause first: the result is opened on purpose.
+  assertEquals(g.stage, { kind: "decided" });
+  g = showResult(g);
   assertEquals(g.stage, { kind: "over" });
   assertEquals(g.room.game!.today.winner, "villagers");
   // Once it is over, the table sees everything, the seer's result included.
@@ -341,6 +345,9 @@ Deno.test("a fake proposal reads like a real one in-game, and is named once the 
   // In the day's announcement nothing of it shows; the end screen has every log.
   assertEquals(g.stage, { kind: "announce", day: 1 });
   g = afterAnnounce(g);
+  // A pause first: the result is opened on purpose.
+  assertEquals(g.stage, { kind: "decided" });
+  g = showResult(g);
   assertEquals(g.stage, { kind: "over" });
   const all = tableLogs(g).map(describeLog);
   assert(all.includes("B が A を求婚 → 恋人成立"), all.join(" / "));

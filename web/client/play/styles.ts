@@ -124,7 +124,8 @@ export const roleCellStyle = css({
   display: "flex",
   alignItems: "center",
   gap: "0.4rem",
-  "& > span": { flex: 1 },
+  // The name sits against its own counter, not the next cell's.
+  "& > span": { flex: 1, textAlign: "right" },
 });
 
 export const listStyle = css({

@@ -77,6 +77,11 @@ export type Stage =
   /** Talk; then the action round. */
   | { kind: "discuss" }
   /** Somebody won: every role and every log, for everyone. */
+  /**
+   * The game is decided, and nothing of it is on the screen yet: a pause before `over`, so that
+   * the result is opened on purpose, with everyone looking.
+   */
+  | { kind: "decided" }
   | { kind: "over" };
 
 export interface PassGame {
@@ -269,17 +274,25 @@ function resolve(
   return next;
 }
 
-/** From an announcement: the game is over, or the living read their mornings. */
+/** From an announcement: the game is decided, or the living read their mornings. */
 export function afterAnnounce(g: PassGame): PassGame {
   if (g.stage.kind !== "announce") {
     throw new GameError(409, "there is no announcement to close");
   }
-  if (phaseOf(g.room) === "over") return { ...g, stage: { kind: "over" } };
+  if (phaseOf(g.room) === "over") return { ...g, stage: { kind: "decided" } };
   return {
     ...g,
     order: alive(g.room),
     stage: { kind: "handoff", round: "morning", turn: 0 },
   };
+}
+
+/** From the pause after the last announcement: the winner, every role and every log. */
+export function showResult(g: PassGame): PassGame {
+  if (g.stage.kind !== "decided") {
+    throw new GameError(409, "the game is not decided");
+  }
+  return { ...g, stage: { kind: "over" } };
 }
 
 /** From the discussion: the living choose today's actions, one at a time. */

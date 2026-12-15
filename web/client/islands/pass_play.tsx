@@ -22,6 +22,7 @@ import {
   isPassGame,
   type PassGame,
   type PassOptions,
+  showResult,
   startActions,
   startGame,
   tableLogs,
@@ -40,7 +41,12 @@ import {
   rolesSummary,
   winnerLabel,
 } from "../play/labels.ts";
-import type { Choice, SubmittedAction, VisibleLog } from "../play/types.ts";
+import type {
+  Choice,
+  PublicVote,
+  SubmittedAction,
+  VisibleLog,
+} from "../play/types.ts";
 import {
   badgeStyle,
   buttonStyle,
@@ -253,13 +259,13 @@ export const PassPlay = clientEntry(
           {toggle<PassOptions["firstDivine"]>(
             "0 日目の占い",
             options.firstDivine,
-            [["free", "占師が選ぶ"], ["random", "人間からランダム"]],
+            [["free", "占い師が選ぶ"], ["random", "人間からランダム"]],
             (v) => (options = { ...options, firstDivine: v }),
           )}
           {toggle<boolean>(
             "連続護衛",
             options.consecutiveGuard,
-            [[true, "あり"], [false, "なし"]],
+            [[true, "許容"], [false, "禁止"]],
             (v) => (options = { ...options, consecutiveGuard: v }),
           )}
           {toggle<boolean>(
@@ -392,7 +398,13 @@ export const PassPlay = clientEntry(
           <section mix={panelStyle}>
             <h2>
               {you.name} さん{" "}
-              <span mix={badgeStyle}>{dayLabel(dayNumber(g))}</span>
+              <span mix={badgeStyle}>
+                {dayNumber(g) === 0
+                  ? dayLabel(0)
+                  : `${dayLabel(dayNumber(g))}・${
+                    round === "morning" ? "朝" : "夜"
+                  }`}
+              </span>
             </h2>
             <p>
               あなたは <strong>{ROLE_LABEL[you.role!]}</strong> です。
@@ -522,10 +534,24 @@ export const PassPlay = clientEntry(
       );
     };
 
-    const playersTable = (g: PassGame, roles: boolean) => {
+    /** `votes`: the day's public votes, listed by whom they were cast for. */
+    const playersTable = (
+      g: PassGame,
+      roles: boolean,
+      votes: PublicVote[] = [],
+    ) => {
       const statuses = g.room.game!.today.creatureStatuses;
       return (
         <table mix={tableStyle}>
+          {votes.length > 0 && (
+            <thead>
+              <tr>
+                <th>名前</th>
+                <th>状態</th>
+                <th>投票した人</th>
+              </tr>
+            </thead>
+          )}
           <tbody>
             {g.room.players.map((p, i) => {
               const s = statuses[i];
@@ -538,6 +564,18 @@ export const PassPlay = clientEntry(
                       : "生存"}
                   </td>
                   {roles && <td>{ROLE_LABEL[s.roleType]}</td>}
+                  {votes.length > 0 && (
+                    <td>
+                      {(() => {
+                        const from = votes.filter((v) =>
+                          v.target.playId === p.playId
+                        ).map((v) => v.voter.name);
+                        return from.length
+                          ? `${from.length} 票: ${from.join("、")}`
+                          : "";
+                      })()}
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -559,14 +597,7 @@ export const PassPlay = clientEntry(
       <section mix={panelStyle}>
         <h2>{dayLabel(day)}の結果</h2>
         {logList(tableLogs(g, day), "誰も死にませんでした。")}
-        {tableVotes(g, day).length > 0 && (
-          <p>
-            投票: {tableVotes(g, day).map((v) =>
-              `${v.voter.name} → ${v.target.name}`
-            ).join("、")}
-          </p>
-        )}
-        {playersTable(g, false)}
+        {playersTable(g, false, tableVotes(g, day))}
         <div mix={rowStyle}>
           <button
             type="button"
@@ -577,6 +608,24 @@ export const PassPlay = clientEntry(
             ]}
           >
             次へ
+          </button>
+        </div>
+      </section>
+    );
+
+    /** Between the last day's announcement and the result: nothing is given away here. */
+    const decidedScreen = () => (
+      <section mix={panelStyle}>
+        <h2>決着がつきました</h2>
+        <p>
+          ゲームはここまでです。全員が画面を見られるようにしてから、結果を開いてください。勝った陣営と、全員の役職、すべての出来事が表示されます。
+        </p>
+        <div mix={rowStyle}>
+          <button
+            type="button"
+            mix={[primaryButtonStyle, on("click", () => step(showResult))]}
+          >
+            結果を見る
           </button>
         </div>
       </section>
@@ -642,6 +691,7 @@ export const PassPlay = clientEntry(
           {g?.stage.kind === "turn" && turnScreen(g)}
           {g?.stage.kind === "announce" && announceScreen(g, g.stage.day)}
           {g?.stage.kind === "discuss" && discussScreen(g)}
+          {g?.stage.kind === "decided" && decidedScreen()}
           {g?.stage.kind === "over" && overScreen(g)}
           {error && <p mix={errorStyle}>{error}</p>}
           {shared && (

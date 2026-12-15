@@ -110,9 +110,9 @@ export const PlayOwner = clientEntry(
                 ? "公開"
                 : "非公開"}、0 日目の占いは{v.options.firstDivine === "random"
                 ? "人間からランダム"
-                : "占師が選ぶ"}、連続護衛{v.options.consecutiveGuard
-                ? "あり"
-                : "なし"}
+                : "占い師が選ぶ"}、連続護衛{v.options.consecutiveGuard
+                ? "許容"
+                : "禁止"}
               {v.options.lastCouple && "、恋人は残り 1 組まで続行"}）
               {v.dayNumber !== undefined && <>／ 今は {dayLabel(v.dayNumber)}
               </>}
