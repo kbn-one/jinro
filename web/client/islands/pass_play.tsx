@@ -22,6 +22,7 @@ import {
   isPassGame,
   type PassGame,
   type PassOptions,
+  showResult,
   startActions,
   startGame,
   tableLogs,
@@ -612,6 +613,24 @@ export const PassPlay = clientEntry(
       </section>
     );
 
+    /** Between the last day's announcement and the result: nothing is given away here. */
+    const decidedScreen = () => (
+      <section mix={panelStyle}>
+        <h2>決着がつきました</h2>
+        <p>
+          ゲームはここまでです。全員が画面を見られるようにしてから、結果を開いてください。勝った陣営と、全員の役職、すべての出来事が表示されます。
+        </p>
+        <div mix={rowStyle}>
+          <button
+            type="button"
+            mix={[primaryButtonStyle, on("click", () => step(showResult))]}
+          >
+            結果を見る
+          </button>
+        </div>
+      </section>
+    );
+
     const discussScreen = (g: PassGame) => (
       <section mix={panelStyle}>
         <h2>{dayLabel(dayNumber(g))}・話し合い</h2>
@@ -672,6 +691,7 @@ export const PassPlay = clientEntry(
           {g?.stage.kind === "turn" && turnScreen(g)}
           {g?.stage.kind === "announce" && announceScreen(g, g.stage.day)}
           {g?.stage.kind === "discuss" && discussScreen(g)}
+          {g?.stage.kind === "decided" && decidedScreen()}
           {g?.stage.kind === "over" && overScreen(g)}
           {error && <p mix={errorStyle}>{error}</p>}
           {shared && (
